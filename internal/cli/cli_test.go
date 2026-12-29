@@ -82,7 +82,6 @@ func TestValidateFormat(t *testing.T) {
 	}
 }
 
-
 func captureStdout(t *testing.T, run func()) string {
 	t.Helper()
 
