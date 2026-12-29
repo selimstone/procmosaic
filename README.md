@@ -1,35 +1,77 @@
 # ProcMosaic
 
-**Cross-platform process intelligence for Windows and Linux.**
+**Windows ve Linux için süreç ve ağ bağlantısı inceleme aracı.**
 
-ProcMosaic is an open-source command-line security tool in development. It aims to help users understand running processes and how they relate to file activity and network connections.
+ProcMosaic; çalışan süreçleri, süreç ağaçlarını ve yerel TCP/UDP bağlantılarını inceleyen, dosyalar için SHA-256 hesaplayan ve yerel sistem anlık görüntülerini karşılaştıran açık kaynaklı bir CLI güvenlik aracıdır.
 
-### Planned capabilities
+**Durum:** Erken MVP. Geliştirme devam ediyor.
 
-- Process discovery and parent-child trees
-- Process and executable inspection
-- Network connection correlation
-- Local snapshots and activity comparison
+### Özellikler
 
-**Status:** In development. Features are not yet ready for production use.
+- Süreç keşfi, inceleme ve süreç ağacı
+- Süreçlerle ilişkilendirilebilen yerel ağ bağlantıları
+- Dosya SHA-256 ve temel metadata incelemesi
+- Yerel JSON snapshot oluşturma ve karşılaştırma
+- Metin ve JSON çıktısı
+
+### Kurulum
+
+Go 1.26 veya üzeri gerekir.
+
+```bash
+git clone https://github.com/selimstone/procmosaic.git
+cd procmosaic
+go build -o procmosaic ./cmd/procmosaic
+./procmosaic --help
+```
+
+Windows PowerShell:
+
+```powershell
+go build -o procmosaic.exe ./cmd/procmosaic
+.\procmosaic.exe --help
+```
+
+Ağ bağlantılarının süreç sahipliği işletim sistemi izinlerine bağlıdır; bazı bilgiler kullanılamayabilir. ProcMosaic normal kullanımda salt okunurdur ve verileri yerel olarak işler.
 
 ---
 
-## Türkçe
+## English
 
-**Windows ve Linux için platformlar arası süreç analiz aracı.**
+**A process and network connection inspection tool for Windows and Linux.**
 
-ProcMosaic, çalışan süreçleri ve bunların dosya aktiviteleri ile ağ bağlantıları arasındaki ilişkileri incelemeyi amaçlayan açık kaynaklı bir komut satırı güvenlik projesidir.
+ProcMosaic is an open-source CLI security tool for inspecting running processes, process trees, and local TCP/UDP connections, calculating file SHA-256 hashes, and comparing local system snapshots.
 
-### Planlanan özellikler
+**Status:** Early MVP. Development is ongoing.
 
-- Süreçleri listeleme ve süreç ağacı oluşturma
-- Süreç ve çalıştırılabilir dosya inceleme
-- Ağ bağlantılarını süreçlerle ilişkilendirme
-- Yerel anlık görüntüler ve aktivite karşılaştırması
+### Features
 
-**Durum:** Geliştirme aşamasında. Özellikler henüz üretim kullanımına hazır değildir.
+- Process discovery, inspection, and process trees
+- Local network connections with best-effort process correlation
+- File SHA-256 and basic metadata inspection
+- Local JSON snapshots and snapshot comparison
+- Text and JSON output
+
+### Build from source
+
+Go 1.26 or later is required.
+
+```bash
+git clone https://github.com/selimstone/procmosaic.git
+cd procmosaic
+go build -o procmosaic ./cmd/procmosaic
+./procmosaic --help
+```
+
+Windows PowerShell:
+
+```powershell
+go build -o procmosaic.exe ./cmd/procmosaic
+.\procmosaic.exe --help
+```
+
+Process ownership for network connections depends on operating-system permissions; some details may be unavailable. ProcMosaic is read-only during normal use and processes data locally.
 
 ---
 
-[English](#procmosaic) · [Türkçe](#türkçe)
+**Roadmap:** The initial MVP targets Windows and Linux. Further feature development will focus on Linux.

@@ -3,6 +3,7 @@ package snapshot
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"runtime"
 	"time"
@@ -32,19 +33,46 @@ func New(processes []model.Process, connections []model.Connection, warnings []s
 	}
 }
 
+// Create writes a new snapshot without replacing an existing file. Snapshot
+// output may contain local process and network metadata, so it is created with
+// owner-only permissions where the operating system supports them.
 func Create(path string, processes []model.Process, connections []model.Connection, warnings []string) error {
-	s := New(processes, connections, warnings)
-	data, err := json.MarshalIndent(s, "", "  ")
+	current := New(processes, connections, warnings)
+	data, err := json.MarshalIndent(current, "", "  ")
 	if err != nil {
-		return err
+		return fmt.Errorf("encode snapshot: %w", err)
 	}
 	data = append(data, '\n')
+
 	if path == "" {
-		path = "procmosaic-" + time.Now().UTC().Format("20060102-150405Z") + ".json"
+		path = "procmosaic-" + time.Now().UTC().Format("20060102-150405.000000000Z") + ".json"
 	}
-	if err := os.WriteFile(path, data, 0600); err != nil {
-		return fmt.Errorf("write snapshot: %w", err)
+
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return fmt.Errorf("create snapshot %q: %w", path, err)
 	}
+
+	n, writeErr := file.Write(data)
+	if writeErr == nil && n != len(data) {
+		writeErr = io.ErrShortWrite
+	}
+	if writeErr != nil {
+		_ = file.Close()
+		_ = os.Remove(path)
+		return fmt.Errorf("write snapshot %q: %w", path, writeErr)
+	}
+
+	if err := file.Sync(); err != nil {
+		_ = file.Close()
+		_ = os.Remove(path)
+		return fmt.Errorf("sync snapshot %q: %w", path, err)
+	}
+	if err := file.Close(); err != nil {
+		_ = os.Remove(path)
+		return fmt.Errorf("close snapshot %q: %w", path, err)
+	}
+
 	return nil
 }
 
@@ -53,12 +81,17 @@ func Load(path string) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, err
 	}
-	var s Snapshot
-	if err := json.Unmarshal(data, &s); err != nil {
+
+	var current Snapshot
+	if err := json.Unmarshal(data, &current); err != nil {
 		return Snapshot{}, fmt.Errorf("invalid snapshot %q: %w", path, err)
 	}
-	if s.SchemaVersion != SchemaVersion {
-		return Snapshot{}, fmt.Errorf("unsupported snapshot schema version %d (expected %d)", s.SchemaVersion, SchemaVersion)
+	if current.SchemaVersion != SchemaVersion {
+		return Snapshot{}, fmt.Errorf(
+			"unsupported snapshot schema version %d (expected %d)",
+			current.SchemaVersion, SchemaVersion,
+		)
 	}
-	return s, nil
+
+	return current, nil
 }

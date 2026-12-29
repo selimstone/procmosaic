@@ -2,7 +2,9 @@ name: CI
 
 on:
   push:
+    branches: [main, "fix/**"]
   pull_request:
+    branches: [main]
 
 permissions:
   contents: read
@@ -14,16 +16,59 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.21"
+          go-version: "1.27.5"
           cache: true
-      - name: Format check
+      - name: Check Go formatting
         shell: pwsh
         run: |
-          gofmt -w .
-          git diff --exit-code
-      - run: go test ./...
-      - run: go vet ./...
-      - run: go build ./...
+          $unformatted = gofmt -l .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($unformatted) {
+            Write-Host "The following Go files are not formatted:"
+            $unformatted
+            exit 1
+          }
+      - name: Verify dependencies
+        run: go mod verify
+      - name: Run tests
+        run: go test ./...
+      - name: Run go vet
+        run: go vet ./...
+      - name: Build packages
+        run: go build ./...
+      - name: Run CLI smoke tests
+        shell: pwsh
+        run: |
+          $binary = Join-Path $env:RUNNER_TEMP "procmosaic.exe"
+          go build -o $binary ./cmd/procmosaic
+          if ($LASTEXITCODE -ne 0) { throw "Building the Windows CLI failed." }
+
+          function Invoke-SmokeCheck([string]$Name, [scriptblock]$Command, [int]$ExpectedExitCode = 0) {
+            Write-Host "Smoke test: $Name"
+            & $Command
+            $actual = $LASTEXITCODE
+            if ($actual -ne $ExpectedExitCode) {
+              throw "$Name returned exit code $actual; expected $ExpectedExitCode."
+            }
+          }
+
+          Invoke-SmokeCheck "help" { & $binary --help | Out-Null }
+          Invoke-SmokeCheck "version" { & $binary version | Out-Null }
+          Invoke-SmokeCheck "process discovery" { & $binary processes --format json | Out-Null }
+          Invoke-SmokeCheck "process tree" { & $binary tree --format json | Out-Null }
+          Invoke-SmokeCheck "process inspection" { & $binary inspect --pid $PID --format json | Out-Null }
+          Invoke-SmokeCheck "network connections" { & $binary connections --format json | Out-Null }
+
+          $sample = Join-Path $env:RUNNER_TEMP "procmosaic-sample.txt"
+          Set-Content -Path $sample -Value "ProcMosaic smoke test" -NoNewline
+          Invoke-SmokeCheck "file SHA-256" { & $binary hash --file $sample --format json | Out-Null }
+
+          $snapshot = Join-Path $env:RUNNER_TEMP "procmosaic-smoke.json"
+          Invoke-SmokeCheck "snapshot creation" { & $binary snapshot create --output $snapshot | Out-Null }
+          Invoke-SmokeCheck "snapshot comparison" { & $binary snapshot diff $snapshot $snapshot --format json | Out-Null }
+          # Snapshot overwrite protection is covered by cross-platform Go unit tests.
+
+
 
   test-linux:
     runs-on: ubuntu-latest
@@ -31,12 +76,55 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.21"
+          go-version: "1.27.5"
           cache: true
-      - name: Format check
+      - name: Check Go formatting
         run: |
-          gofmt -w .
-          git diff --exit-code
-      - run: go test ./...
-      - run: go vet ./...
-      - run: go build ./...
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            printf 'The following Go files are not formatted:\n%s\n' "$unformatted"
+            exit 1
+          fi
+      - name: Verify dependencies
+        run: go mod verify
+      - name: Run tests
+        run: go test ./...
+      - name: Run go vet
+        run: go vet ./...
+      - name: Build packages
+        run: go build ./...
+      - name: Run CLI smoke tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          binary="$RUNNER_TEMP/procmosaic"
+          go build -o "$binary" ./cmd/procmosaic
+
+          "$binary" --help >/dev/null
+          "$binary" version >/dev/null
+          "$binary" processes --format json >/dev/null
+          "$binary" tree --format json >/dev/null
+          "$binary" inspect --pid "$$" --format json >/dev/null
+          "$binary" connections --format json >/dev/null
+
+          sample="$RUNNER_TEMP/procmosaic-sample.txt"
+          printf 'ProcMosaic smoke test' > "$sample"
+          "$binary" hash --file "$sample" --format json >/dev/null
+
+          snapshot="$RUNNER_TEMP/procmosaic-smoke.json"
+          "$binary" snapshot create --output "$snapshot" >/dev/null
+          "$binary" snapshot diff "$snapshot" "$snapshot" --format json >/dev/null
+
+          if "$binary" snapshot create --output "$snapshot" >/dev/null 2>&1; then
+            echo "Existing snapshot paths must not be overwritten." >&2
+            exit 1
+          fi
+
+          set +e
+          "$binary" processes --format xml >/dev/null 2>&1
+          exit_code=$?
+          set -e
+          if [ "$exit_code" -ne 2 ]; then
+            echo "Invalid output formats must return exit code 2." >&2
+            exit 1
+          fi

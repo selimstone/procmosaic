@@ -1,6 +1,6 @@
 module github.com/selimstone/procmosaic
 
-go 1.21
+go 1.26.0
 
 require github.com/shirou/gopsutil/v4 v4.24.11
 

@@ -13,31 +13,51 @@ import (
 )
 
 func InspectFile(path string) (model.FileMetadata, error) {
-	info, err := os.Stat(path)
+	pathInfo, err := os.Stat(path)
 	if err != nil {
 		return model.FileMetadata{}, err
 	}
-	if info.IsDir() {
-		return model.FileMetadata{}, fmt.Errorf("path is a directory, not a file")
+	if !pathInfo.Mode().IsRegular() {
+		return model.FileMetadata{}, fmt.Errorf("path is not a regular file")
 	}
-	f, err := os.Open(path)
+
+	file, err := os.Open(path)
 	if err != nil {
 		return model.FileMetadata{}, err
 	}
-	defer f.Close()
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return model.FileMetadata{}, err
+	defer file.Close()
+
+	before, err := file.Stat()
+	if err != nil {
+		return model.FileMetadata{}, fmt.Errorf("inspect opened file: %w", err)
 	}
+	if !before.Mode().IsRegular() || !os.SameFile(pathInfo, before) {
+		return model.FileMetadata{}, fmt.Errorf("file changed while it was being opened")
+	}
+
+	hash := sha256.New()
+	if _, err := io.Copy(hash, file); err != nil {
+		return model.FileMetadata{}, fmt.Errorf("calculate SHA-256: %w", err)
+	}
+
+	after, err := file.Stat()
+	if err != nil {
+		return model.FileMetadata{}, fmt.Errorf("verify inspected file: %w", err)
+	}
+	if before.Size() != after.Size() || !before.ModTime().Equal(after.ModTime()) {
+		return model.FileMetadata{}, fmt.Errorf("file changed while its SHA-256 hash was being calculated")
+	}
+
 	absolute, err := filepath.Abs(path)
 	if err != nil {
 		absolute = path
 	}
+
 	return model.FileMetadata{
 		Path:         absolute,
-		Size:         info.Size(),
-		SHA256:       hex.EncodeToString(h.Sum(nil)),
-		ModifiedTime: info.ModTime().UTC().Format(time.RFC3339Nano),
-		Mode:         info.Mode().String(),
+		Size:         after.Size(),
+		SHA256:       hex.EncodeToString(hash.Sum(nil)),
+		ModifiedTime: after.ModTime().UTC().Format(time.RFC3339Nano),
+		Mode:         after.Mode().String(),
 	}, nil
 }

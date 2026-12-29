@@ -14,6 +14,7 @@ func TestInspectFile(t *testing.T) {
 	if err := os.WriteFile(path, data, 0600); err != nil {
 		t.Fatal(err)
 	}
+
 	meta, err := InspectFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -24,5 +25,22 @@ func TestInspectFile(t *testing.T) {
 	}
 	if meta.Size != int64(len(data)) {
 		t.Fatalf("size mismatch: %d", meta.Size)
+	}
+	if !filepath.IsAbs(meta.Path) {
+		t.Fatalf("expected absolute path, got %q", meta.Path)
+	}
+}
+
+func TestInspectFileRejectsDirectories(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := InspectFile(dir); err == nil {
+		t.Fatal("expected directory to be rejected")
+	}
+}
+
+func TestInspectFileRejectsMissingPath(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "missing.bin")
+	if _, err := InspectFile(path); err == nil {
+		t.Fatal("expected missing file to return an error")
 	}
 }
