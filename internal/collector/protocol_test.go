@@ -110,6 +110,9 @@ func TestResponsePreservesRawJSONData(t *testing.T) {
 	if !bytes.Contains(encoded, []byte(`"data":{"processes":[{"pid":42}]}`)) {
 		t.Fatalf("response data was not embedded as JSON: %s", encoded)
 	}
+	if bytes.Contains(encoded, []byte(`"coverage"`)) {
+		t.Fatalf("response must not contain coverage: %s", encoded)
+	}
 }
 
 func TestResponseValidateRequiresErrorOnFailure(t *testing.T) {

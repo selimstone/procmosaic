@@ -24,6 +24,9 @@ finally {
 
 Move-Item -LiteralPath $tempBinary -Destination $targetBinary -Force
 
+$collectorInstaller = Join-Path $PSScriptRoot "install-collector.ps1"
+& $collectorInstaller
+
 $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
 $pathEntries = @()
 if (-not [string]::IsNullOrWhiteSpace($userPath)) {

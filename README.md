@@ -1,187 +1,193 @@
 # ProcMosaic
 
-**Windows ve Linux için süreç ve ağ bağlantısı inceleme aracı.**
+**Sürüm:** `0.3.0-dev`
 
-ProcMosaic; çalışan süreçleri, süreç ağaçlarını ve yerel TCP/UDP bağlantılarını inceleyen, dosyalar için SHA-256 hesaplayan ve sistem anlık görüntülerini karşılaştıran açık kaynaklı bir komut satırı güvenlik aracıdır.
+ProcMosaic, Windows ve Linux için salt-okunur bir süreç ve ağ inceleme aracıdır. Çalışan süreçleri, süreç ağaçlarını ve TCP/UDP bağlantılarını toplar; ayrıca dosya özeti ve sistem anlık görüntüsü özellikleri sunar.
 
-**Durum:** Erken MVP. Sistem genelinde görünürlük için Collector mimarisi geliştiriliyor.
+## Collector
 
-### Özellikler
+CLI normal kullanıcı olarak çalışır ve sistem genelindeki verileri ayrı bir Collector servisinden alır. Servisin kurulumu için bir kez yönetici/root yetkisi gerekir; CLI komutları çalışırken yükseltilmiş yetki istemez.
 
-- Süreçleri listeleme ve ayrıntılı inceleme
-- Süreçler arasındaki ilişkileri ağaç görünümünde gösterme
-- Yerel ağ bağlantılarını inceleme
-- Dosyalar için SHA-256 hesaplama
-- Sistem anlık görüntüsü oluşturma ve karşılaştırma
-- Sistem genelinde süreç ve bağlantı görünürlüğü sağlayacak ayrıcalıklı, salt-okunur Collector (geliştirme aşamasında)
+| Platform | Servis ve yerel iletişim | Toplama |
+| --- | --- | --- |
+| Windows | Windows Service ve ACL korumalı yerel named pipe | PID bilgili süreç ve TCP/UDP verileri |
+| Linux | systemd system service ve izin korumalı Unix socket | `/proc` süreçleri, mümkün olduğunda `NETLINK_SOCK_DIAG` ile TCP/UDP ve süreç/socket eşleştirmesi |
 
-### Kurulum
+Collector yalnızca yerel iletişim kullanır. Süreçleri değiştirmez, askıya almaz veya sonlandırmaz.
 
-Go 1.26 veya üzeri gerekir. Depoyu klonladıktan sonra işletim sistemine uygun kurulum betiğini çalıştır.
+## Gereksinimler
 
-**Windows PowerShell:**
+- Kaynaktan derlemek için Go 1.26 veya üzeri
+- Windows'ta PowerShell
+- Linux'ta systemd ve Bash
+
+## Kurulum
+
+Güncel geliştirme sürümünü almak için Collector feature dalını klonla:
+
+```shell
+git clone --branch feat/process-visibility-collector https://github.com/selimstone/procmosaic.git
+cd procmosaic
+```
+
+### Windows
+
+PowerShell'de çalıştır. CLI kullanıcı profiline kurulur; sistem Collector servisini kurup başlatmak için UAC onayı bir kez istenir.
 
 ```powershell
-git clone https://github.com/selimstone/procmosaic.git
-cd procmosaic
 .\scripts\install.ps1
 procmosaic --help
 ```
 
-**Linux (Bash):**
+### Linux
+
+Bash'te çalıştır. Betiğin mevcut kabuğun `PATH` ayarını güncelleyebilmesi için `source` kullan. Kurulum, systemd servisini kurup başlatmak için `sudo` kullanır ve hesabını `procmosaic` grubuna ekler. Socket erişimi için oturumu bir kez kapatıp yeniden aç.
 
 ```bash
-git clone https://github.com/selimstone/procmosaic.git
-cd procmosaic
 source ./scripts/install.sh
 procmosaic --help
 ```
 
-Kurulum betikleri PATH ayarını mevcut terminal oturumunda günceller ve sonraki oturumlar için kaydeder. Linux'ta kurulum betiği, aynı terminalde PATH'i güncelleyebilmek için `source` ile çalıştırılmalıdır. Kurulumdan sonra yeni terminal açman gerekmez.
+## Kaldırma
 
-### Komutlar
-
-Tüm komutları ve kısa açıklamalarını görmek için:
-
-```bash
-procmosaic --help
+```powershell
+.\scripts\uninstall.ps1
 ```
 
-Belirli bir komutun kullanımını ve seçeneklerini görmek için:
-
 ```bash
-procmosaic <command> --help
+bash ./scripts/uninstall.sh
 ```
 
-Örneğin: `procmosaic inspect --help`
+## Komutlar
 
 | Komut | Açıklama |
 | --- | --- |
-| `processes` | Çalışan işlemleri listeler. |
-| `tree` | İşlemler arasındaki ebeveyn-çocuk ilişkilerini süreç ağacı olarak gösterir. |
-| `inspect` | Belirtilen işlemi ayrıntılı olarak inceler. |
-| `connections` | Bilgisayardaki yerel TCP ve UDP ağ bağlantılarını listeler. |
-| `hash` | Belirtilen dosyanın SHA-256 özetini hesaplar. |
-| `snapshot create` | O an görülebilen süreçleri ve ağ bağlantılarını bir dosyaya kaydeder. |
-| `snapshot diff` | İki anlık görüntüyü karşılaştırır ve aralarındaki değişiklikleri gösterir. |
-| `version` | ProcMosaic sürümünü gösterir. |
+| `processes` | Çalışan süreçleri listeler. |
+| `tree` | Süreçlerin ebeveyn/çocuk ilişkilerini gösterir. |
+| `inspect --pid PID` | Bir süreci ve ilişkilerini inceler. |
+| `connections` | TCP/UDP bağlantılarını listeler; `--pid PID` ile filtreleyebilir. |
+| `hash --file PATH` | Dosyanın SHA-256 özetini hesaplar. |
+| `snapshot create` | Süreç ve bağlantı verilerini anlık görüntüye kaydeder. |
+| `snapshot diff ÖNCE SONRA` | İki anlık görüntüyü karşılaştırır. |
+| `version` | CLI sürümünü gösterir. |
 
-### Örnekler
+Örnekler:
 
-```bash
+```shell
 procmosaic processes
 procmosaic tree
 procmosaic inspect --pid 1234
 procmosaic connections
+procmosaic connections --pid 1234
 procmosaic hash --file ./README.md
 procmosaic snapshot create --output before.json
 procmosaic snapshot diff before.json after.json
 procmosaic version
 ```
 
-Örneklerdeki `1234` değerini incelemek istediğin işlemin gerçek PID değeriyle değiştir.
+Komut seçenekleri ve çıktı biçimleri için `procmosaic <komut> --help` kullan.
 
-### Sistem genelinde görünürlük
+## Geliştirme
 
-ProcMosaic'in temel hedefi, süreç ve ağ bağlantısı bilgisini yalnızca komutu çalıştıran kullanıcının erişebildiği alanla sınırlamamaktır. Bunun için kurulum sırasında açıkça yetkilendirilen, CLI'dan ayrı çalışan yerel bir Collector tasarlanıyor. Windows'ta Windows Service, Linux'ta systemd servisi olarak çalışacak Collector sistem genelindeki süreçleri ve TCP/UDP soketlerini mümkün olan en geniş desteklenen kapsamda toplayacak.
-
-Eksik veya süreçle ilişkilendirilemeyen kayıtlar sessizce atılmayacak; veri kaynağı, erişim durumu ve kısıtlama nedeni raporlanacak. CLI normal kullanıcı oturumunda kalacak; ayrıcalıklı Collector yerel ve salt-okunur veri sağlayacak.
-
-**Şeffaflık notu:** Collector henüz tamamlanmadı; mevcut MVP işletim sisteminin mevcut kullanıcıya sunduğu bilgilerle sınırlıdır. Korumalı süreçler, kernel nesneleri ve izole edilmiş namespace'ler gibi güvenlik sınırları aşılamaz; ProcMosaic bunları gizlemek yerine açıkça raporlayacaktır.
+```shell
+go test ./...
+go vet ./...
+```
 
 ---
 
 ## English
 
-**A process and network connection inspection tool for Windows and Linux.**
+**Version:** `0.3.0-dev`
 
-ProcMosaic is an open-source command-line security tool for inspecting running processes, process trees, and local TCP/UDP connections, calculating SHA-256 file hashes, and comparing system snapshots.
+ProcMosaic is a read-only process and network inspection tool for Windows and Linux. It collects running process details, process trees, and TCP/UDP connections, and also supports file hashing and system snapshots.
 
-**Status:** Early MVP. The system-wide visibility Collector architecture is in development.
+### Collector
 
-### Features
+The CLI runs as a normal user and reads system-wide data from a separate Collector service. Administrator/root permission is needed only to install the service; CLI commands do not prompt for elevation.
 
-- List and inspect running processes
-- Display relationships between processes as a tree
-- Inspect local network connections
-- Calculate SHA-256 file hashes
-- Create and compare system snapshots
-- Privileged, read-only Collector for system-wide process and connection visibility (in development)
+| Platform | Service and local IPC | Collection |
+| --- | --- | --- |
+| Windows | Windows Service and ACL-protected local named pipe | Process and TCP/UDP data with process IDs |
+| Linux | systemd system service and permission-protected Unix socket | `/proc` processes, TCP/UDP via `NETLINK_SOCK_DIAG` when available, and process/socket association |
 
-### Installation
+Collector communication is local-only. It does not modify, suspend, or terminate processes.
 
-Go 1.26 or later is required. Clone the repository and run the installer for your operating system.
+### Requirements
 
-**Windows PowerShell:**
+- Go 1.26 or later to build from source
+- Windows PowerShell on Windows
+- systemd and Bash on Linux
+
+### Install
+
+Clone the Collector feature branch to get the current development version:
+
+```shell
+git clone --branch feat/process-visibility-collector https://github.com/selimstone/procmosaic.git
+cd procmosaic
+```
+
+#### Windows
+
+Run in PowerShell. The installer places the CLI in your user profile and requests UAC approval once to install and start the system Collector service.
 
 ```powershell
-git clone https://github.com/selimstone/procmosaic.git
-cd procmosaic
 .\scripts\install.ps1
 procmosaic --help
 ```
 
-**Linux (Bash):**
+#### Linux
+
+Run from Bash. Source the script so it can update the current shell's `PATH`. The installer uses `sudo` to install and start the system service and adds the current account to the `procmosaic` group. Log out and back in once to activate socket access.
 
 ```bash
-git clone https://github.com/selimstone/procmosaic.git
-cd procmosaic
 source ./scripts/install.sh
 procmosaic --help
 ```
 
-The installers update PATH for the current terminal session and save the change for future sessions. On Linux, the installer must be sourced so it can update the current Bash session. No new terminal is required.
+### Uninstall
+
+```powershell
+.\scripts\uninstall.ps1
+```
+
+```bash
+bash ./scripts/uninstall.sh
+```
 
 ### Commands
 
-To see all available commands and brief descriptions:
-
-```bash
-procmosaic --help
-```
-
-To view usage information and options for a specific command:
-
-```bash
-procmosaic <command> --help
-```
-
-For example: `procmosaic inspect --help`
-
 | Command | Description |
 | --- | --- |
-| `processes` | Lists running processes. |
-| `tree` | Displays parent-child relationships between processes as a process tree. |
-| `inspect` | Inspects the specified process in detail. |
-| `connections` | Lists local TCP and UDP network connections. |
-| `hash` | Calculates the SHA-256 hash of the specified file. |
-| `snapshot create` | Saves the currently visible processes and network connections to a file. |
-| `snapshot diff` | Compares two snapshots and shows the changes between them. |
-| `version` | Displays the ProcMosaic version. |
+| `processes` | List running processes. |
+| `tree` | Show process parent/child relationships. |
+| `inspect --pid PID` | Inspect one process and its relationships. |
+| `connections` | List TCP/UDP connections; optionally filter with `--pid PID`. |
+| `hash --file PATH` | Calculate a file's SHA-256 hash. |
+| `snapshot create` | Save process and connection data to a snapshot. |
+| `snapshot diff BEFORE AFTER` | Compare two snapshots. |
+| `version` | Display the CLI version. |
 
-### Examples
+Examples:
 
-```bash
+```shell
 procmosaic processes
 procmosaic tree
 procmosaic inspect --pid 1234
 procmosaic connections
+procmosaic connections --pid 1234
 procmosaic hash --file ./README.md
 procmosaic snapshot create --output before.json
 procmosaic snapshot diff before.json after.json
 procmosaic version
 ```
 
-Replace `1234` in the examples with the actual PID of the process you want to inspect.
+Use `procmosaic <command> --help` for command options and output formats.
 
-### System-wide visibility
+### Development
 
-ProcMosaic's core goal is to go beyond the data visible to the user who launches the CLI. A separate local Collector, explicitly authorized during installation, is being designed for this purpose. It will run as a Windows Service or Linux systemd service and collect system-wide process and TCP/UDP socket information with the broadest supported visibility.
-
-Records that are missing or cannot be correlated with a process will not be silently discarded; their source, access state, and restriction reason will be reported. The CLI remains usable from a regular user session while the privileged Collector provides local, read-only data.
-
-**Transparency note:** The Collector is not implemented yet; the current MVP is limited to information exposed to the current user by the operating system. Protected processes, kernel objects, and isolated namespaces remain security boundaries; ProcMosaic will report these limits instead of hiding them or attempting to bypass them.
-
----
-
-**Roadmap:** The initial MVP targets Windows and Linux. Further feature development will focus on Linux.
+```shell
+go test ./...
+go vet ./...
+```
