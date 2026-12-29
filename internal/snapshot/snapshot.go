@@ -17,7 +17,7 @@ type Snapshot struct {
 	SchemaVersion   int                 `json:"schema_version"`
 	CreatedAt       string              `json:"created_at"`
 	OperatingSystem string              `json:"operating_system"`
-	Processes       []model.Process     `json:"processes"`
+	Processes       []model.Process    `json:"processes"`
 	Connections     []model.Connection `json:"network_connections"`
 	Warnings        []string            `json:"warnings,omitempty"`
 }
