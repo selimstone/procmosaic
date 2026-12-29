@@ -1,6 +1,10 @@
 package collector
 
-import "testing"
+import (
+	"bytes"
+	"encoding/json"
+	"testing"
+)
 
 func TestRequestValidate(t *testing.T) {
 	tests := []struct {
@@ -76,5 +80,44 @@ func TestRequestValidate(t *testing.T) {
 				t.Fatalf("Validate() error = %v, wantErr %t", err, test.wantErr)
 			}
 		})
+	}
+}
+
+
+func TestRequestValidateRejectsPIDOnUnfilteredOperations(t *testing.T) {
+	request := Request{
+		Version: ProtocolVersion, RequestID: "10", Operation: OperationStatus, PID: 42,
+	}
+	if err := request.Validate(); err == nil {
+		t.Fatal("Validate() should reject a PID filter for status")
+	}
+}
+
+func TestResponsePreservesRawJSONData(t *testing.T) {
+	response := Response{
+		Version:   ProtocolVersion,
+		RequestID: "response-1",
+		Success:   true,
+		Data:      []byte(\`{"processes":[{"pid":42}]}\`),
+	}
+	if err := response.Validate(); err != nil {
+		t.Fatalf("Validate() error = %v", err)
+	}
+
+	encoded, err := json.Marshal(response)
+	if err != nil {
+		t.Fatalf("Marshal() error = %v", err)
+	}
+	if !bytes.Contains(encoded, []byte(\`"data":{"processes":[{"pid":42}]}\`)) {
+		t.Fatalf("response data was not embedded as JSON: %s", encoded)
+	}
+}
+
+func TestResponseValidateRequiresErrorOnFailure(t *testing.T) {
+	response := Response{
+		Version: ProtocolVersion, RequestID: "response-2", Success: false,
+	}
+	if err := response.Validate(); err == nil {
+		t.Fatal("Validate() should require an error on failed responses")
 	}
 }
