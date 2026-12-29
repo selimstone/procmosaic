@@ -36,10 +36,10 @@ The design target is the broadest visibility the operating system safely exposes
 
 The IPC protocol is versioned and request/response based. Initial operations:
 
-- \`status\` — Collector version, platform, privilege mode, and collection coverage.
-- \`processes.list\` — process inventory.
-- \`process.inspect\` — details for one PID.
-- \`connections.list\` — TCP/UDP sockets and process attribution.
+- `status` — Collector version, platform, privilege mode, and collection coverage.
+- `processes.list` — process inventory.
+- `process.inspect` — details for one PID.
+- `connections.list` — TCP/UDP sockets and process attribution.
 
 The protocol has no operation for terminating, suspending, injecting into, or modifying another process.
 
@@ -55,13 +55,13 @@ Every collection result should include counts and restrictions, not just a data 
 
 Expected reason codes:
 
-- \`permission_denied\`
-- \`protected_resource\`
-- \`namespace_not_visible\`
-- \`unsupported_by_platform\`
-- \`process_exited_during_scan\`
-- \`ownership_not_reported_by_kernel\`
-- \`transient_collection_error\`
+- `permission_denied`
+- `protected_resource`
+- `namespace_not_visible`
+- `unsupported_by_platform`
+- `process_exited_during_scan`
+- `ownership_not_reported_by_kernel`
+- `transient_collection_error`
 
 A process with an unreadable name must remain in the inventory. A socket without an owning PID must remain in the result with an explicit attribution state; ProcMosaic must never guess an owner.
 
