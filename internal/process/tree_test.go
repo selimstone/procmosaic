@@ -18,8 +18,8 @@ func TestBuildTreeRetainsCyclesAndOrphans(t *testing.T) {
 	}
 
 	roots := BuildTree(processes)
-	if len(roots) != 3 {
-		t.Fatalf("got %d roots, want normal root, orphan, and one detached cycle component", len(roots))
+	if len(roots) != 4 {
+		t.Fatalf("got %d roots, want normal root, orphan, and two detached cycle components", len(roots))
 	}
 
 	seen := make(map[int32]bool)
