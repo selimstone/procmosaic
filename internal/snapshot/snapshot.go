@@ -18,7 +18,7 @@ type Snapshot struct {
 	CreatedAt       string              `json:"created_at"`
 	OperatingSystem string              `json:"operating_system"`
 	Processes       []model.Process     `json:"processes"`
-	Connections     []model.Connection  `json:"network_connections"`
+	Connections     []model.Connection `json:"network_connections"`
 	Warnings        []string            `json:"warnings,omitempty"`
 }
 
