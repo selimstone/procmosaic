@@ -18,6 +18,17 @@ jobs:
         with:
           go-version: "1.27.5"
           cache: true
+      - name: Check PowerShell installer syntax
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            (Join-Path $PWD "scripts/install.ps1"),
+            [ref]$tokens,
+            [ref]$errors
+          ) | Out-Null
+          if ($errors.Count -gt 0) { throw ($errors | Out-String) }
       - name: Check Go formatting
         shell: pwsh
         run: |
@@ -52,7 +63,12 @@ jobs:
             }
           }
 
+          $helpOutput = & $binary --help | Out-String
+          if ($helpOutput -notmatch ' ___ ___  ___') { throw "Top-level help is missing the ASCII banner." }
           Invoke-SmokeCheck "help" { & $binary --help | Out-Null }
+
+          $versionOutput = & $binary version | Out-String
+          if ($versionOutput -match ' ___ ___  ___') { throw "Version output must not contain the banner." }
           Invoke-SmokeCheck "version" { & $binary version | Out-Null }
           Invoke-SmokeCheck "process discovery" { & $binary processes --format json | Out-Null }
           Invoke-SmokeCheck "process tree" { & $binary tree --format json | Out-Null }
@@ -78,6 +94,8 @@ jobs:
         with:
           go-version: "1.27.5"
           cache: true
+      - name: Check Linux installer syntax
+        run: bash -n scripts/install.sh
       - name: Check Go formatting
         run: |
           unformatted="$(gofmt -l .)"
@@ -100,6 +118,11 @@ jobs:
           binary="$RUNNER_TEMP/procmosaic"
           go build -o "$binary" ./cmd/procmosaic
 
+          help_output="$("$binary" --help)"
+          [[ "$help_output" == *" ___ ___  ___"* ]] || { echo "Top-level help is missing the ASCII banner." >&2; exit 1; }
+
+          version_output="$("$binary" version)"
+          [[ "$version_output" != *" ___ ___  ___"* ]] || { echo "Version output must not contain the banner." >&2; exit 1; }
           "$binary" --help >/dev/null
           "$binary" version >/dev/null
           "$binary" processes --format json >/dev/null

@@ -19,7 +19,7 @@ import (
 	"github.com/selimstone/procmosaic/internal/snapshot"
 )
 
-var version = "0.1.0-dev"
+var version = "0.1.1-dev"
 
 func Run(args []string) int {
 	if len(args) == 0 {
@@ -53,19 +53,34 @@ func Run(args []string) int {
 }
 
 func printHelp() {
-	fmt.Print(`Usage:
+	fmt.Print(`--------------------------------
+ ___ ___  ___  __  __  ___  ___   _   ___ ___
+| _ \ _ \/ _ \|  \/  |/ _ \/ __| /_\ |_ _/ __|
+|  _/   / (_) | |\/| | (_) \__ \/ _ \ | | (__
+|_| |_|_\\___/|_|  |_|\___/|___/_/ \_\___\___|
+
+--------------------------------
+   Process & Network Inspector
+
+USAGE
   procmosaic <command> [flags]
 
-Commands:
-  processes             List running processes
-  tree                  Display the process hierarchy
-  inspect               Inspect one process
-  connections           List local TCP/UDP connections
-  hash                  Calculate SHA-256 and file metadata
-  snapshot              Create or compare local snapshots
-  version               Print the CLI version
+COMMANDS
+  processes       List processes
+  tree            Show process hierarchy
+  inspect         Inspect a process
+  connections     List network connections
+  hash            Calculate file SHA-256
+  snapshot        Create or compare snapshots
+  version         Show version
 
-Use 'procmosaic <command> --help' for command help.
+EXAMPLES
+  procmosaic processes
+  procmosaic inspect --pid 1234
+  procmosaic snapshot --help
+
+Use "procmosaic <command> --help"
+for command-specific help.
 `)
 }
 

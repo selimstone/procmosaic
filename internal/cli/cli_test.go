@@ -1,6 +1,11 @@
 package cli
 
-import "testing"
+import (
+	"io"
+	"os"
+	"strings"
+	"testing"
+)
 
 func TestParseSnapshotDiffArgs(t *testing.T) {
 	before, after, format, help, err := parseSnapshotDiffArgs([]string{
@@ -74,5 +79,109 @@ func TestValidateFormat(t *testing.T) {
 	}
 	if err := validateFormat("xml"); err == nil {
 		t.Fatal("validateFormat should reject unsupported formats")
+	}
+}
+
+
+func captureStdout(t *testing.T, run func()) string {
+	t.Helper()
+
+	original := os.Stdout
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("create stdout pipe: %v", err)
+	}
+	os.Stdout = writer
+
+	run()
+
+	if err := writer.Close(); err != nil {
+		os.Stdout = original
+		_ = reader.Close()
+		t.Fatalf("close stdout writer: %v", err)
+	}
+	os.Stdout = original
+
+	output, err := io.ReadAll(reader)
+	_ = reader.Close()
+	if err != nil {
+		t.Fatalf("read captured stdout: %v", err)
+	}
+	return string(output)
+}
+
+func TestRunTopLevelHelpShowsBanner(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+	}{
+		{name: "no arguments"},
+		{name: "long help", args: []string{"--help"}},
+		{name: "short help", args: []string{"-h"}},
+		{name: "help command", args: []string{"help"}},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			var exitCode int
+			got := captureStdout(t, func() {
+				exitCode = Run(test.args)
+			})
+			if exitCode != 0 {
+				t.Fatalf("Run() = %d, want 0", exitCode)
+			}
+			if !strings.Contains(got, " ___ ___  ___  __  __  ___  ___") {
+				t.Fatalf("top-level help is missing the ProcMosaic ASCII banner:\n%s", got)
+			}
+			if !strings.Contains(got, "USAGE") || !strings.Contains(got, "COMMANDS") || !strings.Contains(got, "EXAMPLES") {
+				t.Fatalf("top-level help is missing a help section:\n%s", got)
+			}
+		})
+	}
+}
+
+func TestCommandHelpDoesNotShowBanner(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+	}{
+		{name: "processes", args: []string{"processes", "--help"}},
+		{name: "tree", args: []string{"tree", "--help"}},
+		{name: "inspect", args: []string{"inspect", "--help"}},
+		{name: "connections", args: []string{"connections", "--help"}},
+		{name: "hash", args: []string{"hash", "--help"}},
+		{name: "snapshot", args: []string{"snapshot", "--help"}},
+		{name: "snapshot diff", args: []string{"snapshot", "diff", "--help"}},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			var exitCode int
+			got := captureStdout(t, func() {
+				exitCode = Run(test.args)
+			})
+			if exitCode != 0 {
+				t.Fatalf("Run() = %d, want 0", exitCode)
+			}
+			if strings.Contains(got, " ___ ___  ___  __  __  ___  ___") {
+				t.Fatalf("command-specific help unexpectedly contains the global banner:\n%s", got)
+			}
+		})
+	}
+}
+
+func TestVersionDoesNotShowBanner(t *testing.T) {
+	var exitCode int
+	got := captureStdout(t, func() {
+		exitCode = Run([]string{"version"})
+	})
+	if exitCode != 0 {
+		t.Fatalf("Run(version) = %d, want 0", exitCode)
+	}
+	if strings.Contains(got, " ___ ___  ___  __  __  ___  ___") {
+		t.Fatalf("version output unexpectedly contains the banner:\n%s", got)
+	}
+	if got != "procmosaic 0.1.1-dev\n" {
+		t.Fatalf("unexpected version output: %q", got)
 	}
 }
