@@ -1,6 +1,9 @@
 package collector
 
-import "fmt"
+import (
+	"encoding/json"
+	"fmt"
+)
 
 // ProtocolVersion is incremented when the local CLI/Collector wire contract
 // changes incompatibly.
@@ -32,7 +35,11 @@ func (r Request) Validate() error {
 	}
 
 	switch r.Operation {
-	case OperationStatus, OperationListProcesses, OperationListConnections:
+	case OperationStatus, OperationListProcesses:
+		if r.PID != 0 {
+			return fmt.Errorf("%s does not accept a PID filter", r.Operation)
+		}
+	case OperationListConnections:
 		if r.PID < 0 {
 			return fmt.Errorf("pid cannot be negative")
 		}
@@ -46,15 +53,37 @@ func (r Request) Validate() error {
 	return nil
 }
 
-// Response is returned for every valid request. Data contains operation data
-// encoded as JSON; Coverage explains how complete the collection was.
+// Response is returned for every valid request. Data is a raw JSON value;
+// Coverage explains how complete the collection was.
 type Response struct {
-	Version   int            `json:"version"`
-	RequestID string         `json:"request_id"`
-	Success   bool           `json:"success"`
-	Data      []byte         `json:"data,omitempty"`
-	Error     *ProtocolError `json:"error,omitempty"`
-	Coverage  Coverage       `json:"coverage"`
+	Version   int             `json:"version"`
+	RequestID string          `json:"request_id"`
+	Success   bool            `json:"success"`
+	Data      json.RawMessage `json:"data,omitempty"`
+	Error     *ProtocolError  `json:"error,omitempty"`
+	Coverage  Coverage        `json:"coverage"`
+}
+
+func (r Response) Validate() error {
+	if r.Version != ProtocolVersion {
+		return fmt.Errorf("unsupported collector protocol version %d", r.Version)
+	}
+	if r.RequestID == "" {
+		return fmt.Errorf("request_id is required")
+	}
+	if r.Success && r.Error != nil {
+		return fmt.Errorf("successful response cannot contain an error")
+	}
+	if !r.Success && r.Error == nil {
+		return fmt.Errorf("failed response must contain an error")
+	}
+	if !r.Success && len(r.Data) != 0 {
+		return fmt.Errorf("failed response cannot contain data")
+	}
+	if len(r.Data) > 0 && !json.Valid(r.Data) {
+		return fmt.Errorf("response data must be valid JSON")
+	}
+	return nil
 }
 
 type ProtocolError struct {
