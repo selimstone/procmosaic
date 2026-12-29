@@ -83,7 +83,6 @@ func TestRequestValidate(t *testing.T) {
 	}
 }
 
-
 func TestRequestValidateRejectsPIDOnUnfilteredOperations(t *testing.T) {
 	request := Request{
 		Version: ProtocolVersion, RequestID: "10", Operation: OperationStatus, PID: 42,
