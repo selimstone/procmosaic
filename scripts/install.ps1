@@ -49,5 +49,6 @@ if (-not ($currentEntries | Where-Object { $_.TrimEnd("\") -ieq $installDir.Trim
 }
 
 Write-Host "ProcMosaic installed to: $targetBinary"
-Write-Host "The user PATH has been updated."
-Write-Host "You can now run: procmosaic --help"
+Write-Host "The current PowerShell session PATH has been updated."
+Write-Host "The user PATH has been updated for future sessions."
+Write-Host "Run: procmosaic --help"
