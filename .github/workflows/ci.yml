@@ -41,36 +41,33 @@ jobs:
         run: |
           $binary = Join-Path $env:RUNNER_TEMP "procmosaic.exe"
           go build -o $binary ./cmd/procmosaic
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($LASTEXITCODE -ne 0) { throw "Building the Windows CLI failed." }
 
-          & $binary --help | Out-Null
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & $binary version | Out-Null
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & $binary processes --format json | Out-Null
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & $binary tree --format json | Out-Null
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & $binary inspect --pid $PID --format json | Out-Null
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & $binary connections --format json | Out-Null
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          function Invoke-SmokeCheck([string]$Name, [scriptblock]$Command, [int]$ExpectedExitCode = 0) {
+            Write-Host "Smoke test: $Name"
+            & $Command
+            $actual = $LASTEXITCODE
+            if ($actual -ne $ExpectedExitCode) {
+              throw "$Name returned exit code $actual; expected $ExpectedExitCode."
+            }
+          }
+
+          Invoke-SmokeCheck "help" { & $binary --help | Out-Null }
+          Invoke-SmokeCheck "version" { & $binary version | Out-Null }
+          Invoke-SmokeCheck "process discovery" { & $binary processes --format json | Out-Null }
+          Invoke-SmokeCheck "process tree" { & $binary tree --format json | Out-Null }
+          Invoke-SmokeCheck "process inspection" { & $binary inspect --pid $PID --format json | Out-Null }
+          Invoke-SmokeCheck "network connections" { & $binary connections --format json | Out-Null }
 
           $sample = Join-Path $env:RUNNER_TEMP "procmosaic-sample.txt"
           Set-Content -Path $sample -Value "ProcMosaic smoke test" -NoNewline
-          & $binary hash --file $sample --format json | Out-Null
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Invoke-SmokeCheck "file SHA-256" { & $binary hash --file $sample --format json | Out-Null }
 
           $snapshot = Join-Path $env:RUNNER_TEMP "procmosaic-smoke.json"
-          & $binary snapshot create --output $snapshot | Out-Null
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & $binary snapshot diff $snapshot $snapshot --format json | Out-Null
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-          & $binary snapshot create --output $snapshot 2>$null
-          if ($LASTEXITCODE -ne 1) { throw "Existing snapshot paths must not be overwritten." }
-          & $binary processes --format xml 2>$null
-          if ($LASTEXITCODE -ne 2) { throw "Invalid output formats must return exit code 2." }
+          Invoke-SmokeCheck "snapshot creation" { & $binary snapshot create --output $snapshot | Out-Null }
+          Invoke-SmokeCheck "snapshot comparison" { & $binary snapshot diff $snapshot $snapshot --format json | Out-Null }
+          Invoke-SmokeCheck "snapshot overwrite protection" { & $binary snapshot create --output $snapshot 2>$null } 1
+          Invoke-SmokeCheck "invalid format exit code" { & $binary processes --format xml 2>$null } 2
 
   test-linux:
     runs-on: ubuntu-latest
