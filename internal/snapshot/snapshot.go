@@ -14,12 +14,12 @@ import (
 const SchemaVersion = 1
 
 type Snapshot struct {
-	SchemaVersion   int                 `json:"schema_version"`
-	CreatedAt       string              `json:"created_at"`
-	OperatingSystem string              `json:"operating_system"`
+	SchemaVersion   int                `json:"schema_version"`
+	CreatedAt       string             `json:"created_at"`
+	OperatingSystem string             `json:"operating_system"`
 	Processes       []model.Process    `json:"processes"`
 	Connections     []model.Connection `json:"network_connections"`
-	Warnings        []string            `json:"warnings,omitempty"`
+	Warnings        []string           `json:"warnings,omitempty"`
 }
 
 func New(processes []model.Process, connections []model.Connection, warnings []string) Snapshot {
