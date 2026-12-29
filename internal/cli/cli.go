@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"unicode"
 
 	"github.com/selimstone/procmosaic/internal/analysis"
+	collectorpkg "github.com/selimstone/procmosaic/internal/collector"
 	"github.com/selimstone/procmosaic/internal/integrity"
 	"github.com/selimstone/procmosaic/internal/model"
 	"github.com/selimstone/procmosaic/internal/network"
@@ -19,7 +21,56 @@ import (
 	"github.com/selimstone/procmosaic/internal/snapshot"
 )
 
-var version = "0.1.1-dev"
+var version = "0.3.0-dev"
+
+type collectorClient interface {
+	ListProcesses(context.Context) ([]model.Process, error)
+	InspectProcess(context.Context, int32) (model.Process, error)
+	ListConnections(context.Context, int32) ([]model.Connection, error)
+}
+
+func listProcesses() ([]model.Process, error) {
+	return listProcessesWithFallback(collectorpkg.NewLocalClient(), processpkg.NewProvider())
+}
+
+func listProcessesWithFallback(client collectorClient, fallback processpkg.Provider) ([]model.Process, error) {
+	items, err := client.ListProcesses(context.Background())
+	if errors.Is(err, collectorpkg.ErrUnavailable) {
+		return fallback.List()
+	}
+	return items, err
+}
+
+func inspectProcess(pid int32) (model.Process, error) {
+	return inspectProcessWithFallback(collectorpkg.NewLocalClient(), processpkg.NewProvider(), pid)
+}
+
+func inspectProcessWithFallback(client collectorClient, fallback processpkg.Provider, pid int32) (model.Process, error) {
+	item, err := client.InspectProcess(context.Background(), pid)
+	if errors.Is(err, collectorpkg.ErrUnavailable) {
+		return fallback.Inspect(pid)
+	}
+	return item, err
+}
+
+func listConnections(pid int32) ([]model.Connection, error) {
+	return listConnectionsWithFallback(collectorpkg.NewLocalClient(), pid, network.List)
+}
+
+func listConnectionsWithFallback(client collectorClient, pid int32, fallback func() ([]model.Connection, error)) ([]model.Connection, error) {
+	items, err := client.ListConnections(context.Background(), pid)
+	if !errors.Is(err, collectorpkg.ErrUnavailable) {
+		return items, err
+	}
+	items, err = fallback()
+	if err != nil {
+		return nil, err
+	}
+	if pid > 0 {
+		items = network.FilterByPID(items, pid)
+	}
+	return items, nil
+}
 
 func Run(args []string) int {
 	if len(args) == 0 {
@@ -53,13 +104,12 @@ func Run(args []string) int {
 }
 
 func printHelp() {
-	fmt.Print(`--------------------------------
+	fmt.Print(`
  ___ ___  ___  __  __  ___  ___   _   ___ ___
 | _ \ _ \/ _ \|  \/  |/ _ \/ __| /_\ |_ _/ __|
 |  _/   / (_) | |\/| | (_) \__ \/ _ \ | | (__
 |_| |_|_\\___/|_|  |_|\___/|___/_/ \_\___\___|
 
---------------------------------
    Process & Network Inspector
 
 USAGE
@@ -114,7 +164,7 @@ func processesCommand(args []string) int {
 	helpText := `Usage: procmosaic processes [--format text|json]
 
 DESCRIPTION
-  List processes visible to the current user. Each row includes the process ID,
+  List running processes. Each row includes the process ID,
   parent process ID, owner, start time, status, name, and executable path.
 
 OPTIONS
@@ -127,8 +177,7 @@ EXAMPLES
   procmosaic processes --format json
 
 NOTES
-  Some process details may be unavailable because of operating-system
-  permissions. This command does not modify running processes.
+ This command does not modify running processes.
 `
 	if code := parseFlags(fs, args, helpText); code >= 0 {
 		return code
@@ -142,7 +191,7 @@ NOTES
 		return 2
 	}
 
-	items, err := processpkg.NewProvider().List()
+	items, err := listProcesses()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Process discovery failed: %v\n", err)
 		return 1
@@ -212,7 +261,7 @@ NOTES
 		return 2
 	}
 
-	items, err := processpkg.NewProvider().List()
+	items, err := listProcesses()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Process discovery failed: %v\n", err)
 		return 1
@@ -306,8 +355,7 @@ EXAMPLES
   procmosaic inspect --pid 1234 --format json
 
 NOTES
-  Process details and parent/child relationships depend on permissions and
-  information exposed by the operating system.
+  This command does not modify the inspected process.
 `
 	if code := parseFlags(fs, args, helpText); code >= 0 {
 		return code
@@ -325,14 +373,13 @@ NOTES
 		return 2
 	}
 
-	provider := processpkg.NewProvider()
-	item, err := provider.Inspect(int32(*pidValue))
+	item, err := inspectProcess(int32(*pidValue))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Process inspection failed: %v\n", err)
 		return 1
 	}
 
-	items, listErr := provider.List()
+	items, listErr := listProcesses()
 	var parent *model.Process
 	children := make([]model.Process, 0)
 	for _, candidate := range items {
@@ -401,8 +448,7 @@ EXAMPLES
   procmosaic connections --format json
 
 NOTES
-  Process ownership is best-effort. Some sockets may have PID 0 or no process
-  name because of operating-system permissions or socket state.
+  This command does not modify network connections.
 `
 	if code := parseFlags(fs, args, helpText); code >= 0 {
 		return code
@@ -420,19 +466,13 @@ NOTES
 		return 2
 	}
 
-	items, err := network.List()
+	items, err := listConnections(int32(*pidValue))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	if *pidValue > 0 {
-		items = network.FilterByPID(items, int32(*pidValue))
-	}
 	if strings.EqualFold(*format, "json") {
-		return returnOutput(map[string]any{
-			"connections": items,
-			"warning":     network.PermissionHint(),
-		})
+		return returnOutput(map[string]any{"connections": items})
 	}
 
 	fmt.Printf("%-5s %-7s %-32s %-32s %-12s %s\n",
@@ -446,7 +486,6 @@ NOTES
 		fmt.Printf("%-5s %-7d %-32s %-32s %-12s %s\n",
 			safeText(item.Protocol), item.PID, local, remote, safeText(item.State), safeText(item.ProcessName))
 	}
-	fmt.Printf("Note: %s\n", network.PermissionHint())
 	return 0
 }
 
@@ -589,26 +628,23 @@ NOTES
 		return 2
 	}
 
-	processes, err := processpkg.NewProvider().List()
+	processes, err := listProcesses()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Snapshot process collection failed: %v\n", err)
 		return 1
 	}
 
-	connections, connectionErr := network.List()
-	warnings := make([]string, 0)
-	if connectionErr != nil {
-		warnings = append(warnings, connectionErr.Error())
-		connections = []model.Connection{}
-	} else {
-		warnings = append(warnings, network.PermissionHint())
+	connections, err := listConnections(0)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Snapshot connection collection failed: %v\n", err)
+		return 1
 	}
 
 	path := *outputPath
 	if path == "" {
 		path = "procmosaic-" + snapshotTimestamp() + ".json"
 	}
-	if err := snapshot.Create(path, processes, connections, warnings); err != nil {
+	if err := snapshot.Create(path, processes, connections, nil); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}

@@ -3,11 +3,12 @@ package collector
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 )
 
 // ProtocolVersion is incremented when the local CLI/Collector wire contract
 // changes incompatibly.
-const ProtocolVersion = 1
+const ProtocolVersion = 2
 
 type Operation string
 
@@ -30,7 +31,7 @@ func (r Request) Validate() error {
 	if r.Version != ProtocolVersion {
 		return fmt.Errorf("unsupported collector protocol version %d", r.Version)
 	}
-	if r.RequestID == "" {
+	if strings.TrimSpace(r.RequestID) == "" {
 		return fmt.Errorf("request_id is required")
 	}
 
@@ -53,22 +54,20 @@ func (r Request) Validate() error {
 	return nil
 }
 
-// Response is returned for every valid request. Data is a raw JSON value;
-// Coverage explains how complete the collection was.
+// Response is returned for every valid request. Data is a raw JSON value.
 type Response struct {
 	Version   int             `json:"version"`
 	RequestID string          `json:"request_id"`
 	Success   bool            `json:"success"`
 	Data      json.RawMessage `json:"data,omitempty"`
 	Error     *ProtocolError  `json:"error,omitempty"`
-	Coverage  Coverage        `json:"coverage"`
 }
 
 func (r Response) Validate() error {
 	if r.Version != ProtocolVersion {
 		return fmt.Errorf("unsupported collector protocol version %d", r.Version)
 	}
-	if r.RequestID == "" {
+	if strings.TrimSpace(r.RequestID) == "" {
 		return fmt.Errorf("request_id is required")
 	}
 	if r.Success && r.Error != nil {
@@ -89,33 +88,4 @@ func (r Response) Validate() error {
 type ProtocolError struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
-}
-
-type Coverage struct {
-	Collector   CollectorInfo    `json:"collector"`
-	Processes   ResourceCoverage `json:"processes"`
-	Connections ResourceCoverage `json:"connections"`
-}
-
-type CollectorInfo struct {
-	Available      bool   `json:"available"`
-	Platform       string `json:"platform"`
-	Version        string `json:"version"`
-	PrivilegeLevel string `json:"privilege_level"`
-}
-
-type ResourceCoverage struct {
-	Discovered   int           `json:"discovered"`
-	Returned     int           `json:"returned"`
-	Partial      int           `json:"partial"`
-	Unavailable  int           `json:"unavailable"`
-	Restrictions []Restriction `json:"restrictions,omitempty"`
-}
-
-type Restriction struct {
-	Resource string `json:"resource"`
-	PID      int32  `json:"pid,omitempty"`
-	Code     string `json:"code"`
-	Source   string `json:"source,omitempty"`
-	Message  string `json:"message"`
 }

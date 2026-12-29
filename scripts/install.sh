@@ -20,6 +20,7 @@ _pm_install() (
   local install_dir="$HOME/.local/bin"
   local target_binary="$install_dir/procmosaic"
   local temp_binary
+  local temp_collector
   local path_marker="# ProcMosaic user binaries"
   local path_line='case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac'
   local rc_file
@@ -28,19 +29,33 @@ _pm_install() (
     printf "Go 1.26 or later is required. Install Go and run this installer again.\n" >&2
     exit 1
   fi
+  if ! command -v systemctl >/dev/null 2>&1; then
+    printf "systemd is required to install the ProcMosaic Collector service.\n" >&2
+    exit 1
+  fi
 
   mkdir -p "$install_dir"
   temp_binary="$(mktemp "$install_dir/.procmosaic.XXXXXX")"
-  trap 'rm -f "$temp_binary"' EXIT
+  temp_collector="$(mktemp "${TMPDIR:-/tmp}/procmosaic-collector.XXXXXX")"
+  trap 'rm -f "$temp_binary" "$temp_collector"' EXIT
 
   (
     cd "$_pm_repo_root"
     go build -trimpath -o "$temp_binary" ./cmd/procmosaic
+    go build -trimpath -o "$temp_collector" ./cmd/procmosaic-collector
   )
 
   chmod 0755 "$temp_binary"
   mv -f "$temp_binary" "$target_binary"
-  trap - EXIT
+
+  sudo groupadd --system --force procmosaic
+  sudo usermod -aG procmosaic "$USER"
+  sudo install -D -m 0755 "$temp_collector" /usr/local/lib/procmosaic/procmosaic-collector
+  sudo install -m 0644 "$_pm_repo_root/scripts/procmosaic-collector.service" \
+    /etc/systemd/system/procmosaic-collector.service
+  sudo systemctl daemon-reload
+  sudo systemctl enable procmosaic-collector.service
+  sudo systemctl restart procmosaic-collector.service
 
   for rc_file in "$HOME/.profile" "$HOME/.bashrc"; do
     touch "$rc_file"
@@ -50,6 +65,7 @@ _pm_install() (
   done
 
   printf "ProcMosaic installed to: %s\n" "$target_binary"
+  printf "ProcMosaic Collector service installed and started.\n"
 )
 
 if _pm_install; then
@@ -60,6 +76,7 @@ if _pm_install; then
 
   printf "The current Bash session PATH has been updated.\n"
   printf "The PATH change has been saved for future sessions.\n"
+  printf "Log out and back in once to activate Collector group access.\n"
   printf "Run: procmosaic --help\n"
 else
   _pm_status=$?

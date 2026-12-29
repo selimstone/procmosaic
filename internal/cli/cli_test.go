@@ -1,11 +1,118 @@
 package cli
 
 import (
+	"context"
+	"errors"
 	"io"
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/selimstone/procmosaic/internal/collector"
+	"github.com/selimstone/procmosaic/internal/model"
+	"github.com/selimstone/procmosaic/internal/process"
 )
+
+type testCollectorClient struct {
+	processes     []model.Process
+	process       model.Process
+	connections   []model.Connection
+	listErr       error
+	inspectErr    error
+	connectionErr error
+	connectionPID int32
+}
+
+func (c *testCollectorClient) ListProcesses(context.Context) ([]model.Process, error) {
+	return c.processes, c.listErr
+}
+
+func (c *testCollectorClient) InspectProcess(context.Context, int32) (model.Process, error) {
+	return c.process, c.inspectErr
+}
+
+func (c *testCollectorClient) ListConnections(_ context.Context, pid int32) ([]model.Connection, error) {
+	c.connectionPID = pid
+	return c.connections, c.connectionErr
+}
+
+type testProcessProvider struct {
+	processes    []model.Process
+	process      model.Process
+	listErr      error
+	inspectErr   error
+	listCalls    int
+	inspectCalls int
+}
+
+func (p *testProcessProvider) List() ([]model.Process, error) {
+	p.listCalls++
+	return p.processes, p.listErr
+}
+
+func (p *testProcessProvider) Inspect(int32) (model.Process, error) {
+	p.inspectCalls++
+	return p.process, p.inspectErr
+}
+
+var _ process.Provider = (*testProcessProvider)(nil)
+
+func TestCollectorFallbackOnlyWhenUnavailable(t *testing.T) {
+	fallback := &testProcessProvider{processes: []model.Process{{PID: 7}}}
+	client := &testCollectorClient{listErr: collector.ErrUnavailable}
+
+	got, err := listProcessesWithFallback(client, fallback)
+	if err != nil || len(got) != 1 || got[0].PID != 7 || fallback.listCalls != 1 {
+		t.Fatalf("listProcessesWithFallback() = %+v, %v; fallback calls = %d", got, err, fallback.listCalls)
+	}
+
+	backendErr := errors.New("collector response invalid")
+	fallback.listCalls = 0
+	client.listErr = backendErr
+	_, err = listProcessesWithFallback(client, fallback)
+	if !errors.Is(err, backendErr) || fallback.listCalls != 0 {
+		t.Fatalf("non-availability error = %v; fallback calls = %d", err, fallback.listCalls)
+	}
+}
+
+func TestCollectorInspectFallbackOnlyWhenUnavailable(t *testing.T) {
+	fallback := &testProcessProvider{process: model.Process{PID: 7}}
+	client := &testCollectorClient{inspectErr: collector.ErrUnavailable}
+
+	got, err := inspectProcessWithFallback(client, fallback, 7)
+	if err != nil || got.PID != 7 || fallback.inspectCalls != 1 {
+		t.Fatalf("inspectProcessWithFallback() = %+v, %v; fallback calls = %d", got, err, fallback.inspectCalls)
+	}
+
+	backendErr := errors.New("collector response invalid")
+	fallback.inspectCalls = 0
+	client.inspectErr = backendErr
+	_, err = inspectProcessWithFallback(client, fallback, 7)
+	if !errors.Is(err, backendErr) || fallback.inspectCalls != 0 {
+		t.Fatalf("non-availability error = %v; fallback calls = %d", err, fallback.inspectCalls)
+	}
+}
+
+func TestCollectorConnectionFallbackFiltersPID(t *testing.T) {
+	fallbackCalls := 0
+	fallback := func() ([]model.Connection, error) {
+		fallbackCalls++
+		return []model.Connection{{PID: 7}, {PID: 8}}, nil
+	}
+	client := &testCollectorClient{connectionErr: collector.ErrUnavailable}
+
+	got, err := listConnectionsWithFallback(client, 8, fallback)
+	if err != nil || len(got) != 1 || got[0].PID != 8 || fallbackCalls != 1 {
+		t.Fatalf("listConnectionsWithFallback() = %+v, %v; fallback calls = %d", got, err, fallbackCalls)
+	}
+
+	client.connections = []model.Connection{{PID: 9}}
+	client.connectionErr = nil
+	got, err = listConnectionsWithFallback(client, 8, fallback)
+	if err != nil || len(got) != 1 || got[0].PID != 9 || fallbackCalls != 1 {
+		t.Fatalf("Collector connections = %+v, %v; fallback calls = %d", got, err, fallbackCalls)
+	}
+}
 
 func TestParseSnapshotDiffArgs(t *testing.T) {
 	before, after, format, help, err := parseSnapshotDiffArgs([]string{
@@ -183,7 +290,7 @@ func TestVersionDoesNotShowBanner(t *testing.T) {
 	if strings.Contains(got, " ___ ___  ___  __  __  ___  ___") {
 		t.Fatalf("version output unexpectedly contains the banner:\n%s", got)
 	}
-	if got != "procmosaic 0.1.1-dev\n" {
+	if got != "procmosaic 0.3.0-dev\n" {
 		t.Fatalf("unexpected version output: %q", got)
 	}
 }
@@ -196,7 +303,7 @@ func TestProcessesHelpExplainsFormatOption(t *testing.T) {
 	if exitCode != 0 {
 		t.Fatalf("Run(processes --help) = %d, want 0", exitCode)
 	}
-	for _, expected := range []string{"List processes visible", "--format text|json", "procmosaic processes --format json"} {
+	for _, expected := range []string{"List running processes", "--format text|json", "procmosaic processes --format json"} {
 		if !strings.Contains(got, expected) {
 			t.Errorf("processes help is missing %q:\n%s", expected, got)
 		}

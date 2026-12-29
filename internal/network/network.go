@@ -10,7 +10,7 @@ import (
 )
 
 func List() ([]model.Connection, error) {
-	connections, err := gnet.Connections("all")
+	connections, err := platformConnections()
 	if err != nil {
 		return nil, fmt.Errorf("network connection inspection unavailable: %w", err)
 	}
@@ -117,8 +117,4 @@ func FilterByPID(items []model.Connection, pid int32) []model.Connection {
 		}
 	}
 	return out
-}
-
-func PermissionHint() string {
-	return "Process ownership is best-effort; some connections may have PID 0 or an unavailable process name depending on operating-system permissions."
 }
