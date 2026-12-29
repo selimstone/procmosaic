@@ -24,17 +24,19 @@ Go 1.26 veya üzeri gerekir. Depoyu klonladıktan sonra işletim sistemine uygun
 git clone https://github.com/selimstone/procmosaic.git
 cd procmosaic
 .\scripts\install.ps1
+procmosaic --help
 ```
 
-**Linux:**
+**Linux (Bash):**
 
 ```bash
 git clone https://github.com/selimstone/procmosaic.git
 cd procmosaic
-./scripts/install.sh
+source ./scripts/install.sh
+procmosaic --help
 ```
 
-Kurulumdan sonra yeni bir terminal açıp `procmosaic` komutunu kullanabilirsin.
+Kurulum betikleri PATH ayarını mevcut terminal oturumunda günceller ve sonraki oturumlar için kaydeder. Linux'ta kurulum betiği, aynı terminalde PATH'i güncelleyebilmek için `source` ile çalıştırılmalıdır. Kurulumdan sonra yeni terminal açman gerekmez.
 
 ### Komutlar
 
@@ -108,17 +110,19 @@ Go 1.26 or later is required. Clone the repository and run the installer for you
 git clone https://github.com/selimstone/procmosaic.git
 cd procmosaic
 .\scripts\install.ps1
+procmosaic --help
 ```
 
-**Linux:**
+**Linux (Bash):**
 
 ```bash
 git clone https://github.com/selimstone/procmosaic.git
 cd procmosaic
-./scripts/install.sh
+source ./scripts/install.sh
+procmosaic --help
 ```
 
-After installation, open a new terminal and use the `procmosaic` command.
+The installers update PATH for the current terminal session and save the change for future sessions. On Linux, the installer must be sourced so it can update the current Bash session. No new terminal is required.
 
 ### Commands
 
