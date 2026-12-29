@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -24,6 +25,7 @@ func Run(args []string) int {
 		printHelp()
 		return 0
 	}
+
 	switch args[0] {
 	case "-h", "--help", "help":
 		printHelp()
@@ -57,8 +59,8 @@ Commands:
   processes             List running processes
   tree                  Display the process hierarchy
   inspect               Inspect one process
-  connections          List local network connections
-  hash                  Calculate SHA-256 and basic metadata for a file
+  connections           List local TCP/UDP connections
+  hash                  Calculate SHA-256 and file metadata
   snapshot              Create or compare local snapshots
   version               Print the CLI version
 
@@ -66,28 +68,73 @@ Use 'procmosaic <command> --help' for command help.
 `)
 }
 
+func parseFlags(fs *flag.FlagSet, args []string, usage string) int {
+	fs.SetOutput(os.Stderr)
+	fs.Usage = func() {
+		fmt.Fprintln(os.Stdout, usage)
+	}
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	return -1
+}
+
+func validateFormat(format string) error {
+	switch strings.ToLower(format) {
+	case "text", "json":
+		return nil
+	default:
+		return fmt.Errorf("unsupported output format %q (use text or json)", format)
+	}
+}
+
 func processesCommand(args []string) int {
 	fs := flag.NewFlagSet("processes", flag.ContinueOnError)
 	format := fs.String("format", "text", "Output format: text or json")
-	fs.SetOutput(os.Stdout)
-	if err := fs.Parse(args); err != nil {
+	usage := "Usage: procmosaic processes [--format text|json]"
+	if code := parseFlags(fs, args, usage); code >= 0 {
+		return code
+	}
+	if fs.NArg() != 0 {
+		fmt.Fprintln(os.Stderr, usage)
 		return 2
 	}
+	if err := validateFormat(*format); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 2
+	}
+
 	items, err := processpkg.NewProvider().List()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Process discovery failed: %v\n", err)
 		return 1
 	}
-	if *format == "json" {
+	if strings.EqualFold(*format, "json") {
 		if err := output.Write("json", items); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 2
 		}
 		return 0
 	}
-	fmt.Printf("%-8s %-8s %-24s %-12s %s\n", "PID", "PPID", "NAME", "STATUS", "EXECUTABLE")
-	for _, p := range items {
-		fmt.Printf("%-8d %-8d %-24s %-12s %s\n", p.PID, p.PPID, truncate(p.Name, 24), truncate(p.Status, 12), p.Executable)
+
+	fmt.Printf("%-8s %-8s %-16s %-20s %-12s %-24s %s\n",
+		"PID", "PPID", "USER", "START TIME", "STATUS", "NAME", "EXECUTABLE")
+	for _, item := range items {
+		fmt.Printf("%-8d %-8d %-16s %-20s %-12s %-24s %s\n",
+			item.PID,
+			item.PPID,
+			truncate(item.Username, 16),
+			truncate(item.StartTime, 20),
+			truncate(item.Status, 12),
+			truncate(item.Name, 24),
+			item.Executable,
+		)
+		if item.Warning != "" {
+			fmt.Printf("  warning: %s\n", item.Warning)
+		}
 	}
 	return 0
 }
@@ -96,15 +143,25 @@ func treeCommand(args []string) int {
 	fs := flag.NewFlagSet("tree", flag.ContinueOnError)
 	format := fs.String("format", "text", "Output format: text or json")
 	pidValue := fs.Int("pid", 0, "Root process PID")
-	fs.SetOutput(os.Stdout)
-	if err := fs.Parse(args); err != nil {
+	usage := "Usage: procmosaic tree [--pid PID] [--format text|json]"
+	if code := parseFlags(fs, args, usage); code >= 0 {
+		return code
+	}
+	if fs.NArg() != 0 {
+		fmt.Fprintln(os.Stderr, usage)
 		return 2
 	}
+	if err := validateFormat(*format); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 2
+	}
+
 	items, err := processpkg.NewProvider().List()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Process discovery failed: %v\n", err)
 		return 1
 	}
+
 	var roots []*processpkg.TreeNode
 	if *pidValue != 0 {
 		if err := processpkg.ValidatePID(*pidValue); err != nil {
@@ -119,43 +176,54 @@ func treeCommand(args []string) int {
 	} else {
 		roots = processpkg.BuildTree(items)
 	}
-	if *format == "json" {
+
+	if strings.EqualFold(*format, "json") {
 		if err := output.Write("json", roots); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 2
 		}
 		return 0
 	}
+
 	for i, root := range roots {
 		if i > 0 {
 			fmt.Println()
 		}
-		renderTree(root, "", true)
+		renderTree(root, "", true, true)
 	}
 	return 0
 }
 
-func renderTree(node *processpkg.TreeNode, prefix string, root bool) {
-	p := node.Process
-	linePrefix := prefix
-	if !root {
-		linePrefix = prefix
-	}
-	name := p.Name
+func renderTree(node *processpkg.TreeNode, prefix string, last, root bool) {
+	name := node.Process.Name
 	if name == "" {
 		name = "<unavailable>"
 	}
-	fmt.Printf("%s%s (PID %d, PPID %d)\n", linePrefix, name, p.PID, p.PPID)
-	for i, child := range node.Children {
-		last := i == len(node.Children)-1
-		branch := "|-- "
-		nextPrefix := prefix + "|   "
+
+	if root {
+		fmt.Printf("%s (PID %d, PPID %d)", name, node.Process.PID, node.Process.PPID)
+	} else {
+		branch := "├── "
 		if last {
-			branch = "`-- "
-			nextPrefix = prefix + "    "
+			branch = "└── "
 		}
-		fmt.Print(prefix + branch)
-		renderTree(child, nextPrefix, false)
+		fmt.Printf("%s%s%s (PID %d, PPID %d)", prefix, branch, name, node.Process.PID, node.Process.PPID)
+	}
+	if node.Detached {
+		fmt.Print(" [detached cycle component]")
+	}
+	fmt.Println()
+
+	childPrefix := prefix
+	if !root {
+		if last {
+			childPrefix += "    "
+		} else {
+			childPrefix += "│   "
+		}
+	}
+	for i, child := range node.Children {
+		renderTree(child, childPrefix, i == len(node.Children)-1, false)
 	}
 }
 
@@ -163,38 +231,58 @@ func inspectCommand(args []string) int {
 	fs := flag.NewFlagSet("inspect", flag.ContinueOnError)
 	pidValue := fs.Int("pid", 0, "Process PID")
 	format := fs.String("format", "text", "Output format: text or json")
-	fs.SetOutput(os.Stdout)
-	if err := fs.Parse(args); err != nil {
+	usage := "Usage: procmosaic inspect --pid PID [--format text|json]"
+	if code := parseFlags(fs, args, usage); code >= 0 {
+		return code
+	}
+	if fs.NArg() != 0 {
+		fmt.Fprintln(os.Stderr, usage)
+		return 2
+	}
+	if err := validateFormat(*format); err != nil {
+		fmt.Fprintln(os.Stderr, err)
 		return 2
 	}
 	if err := processpkg.ValidatePID(*pidValue); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 2
 	}
+
 	provider := processpkg.NewProvider()
-	p, err := provider.Inspect(int32(*pidValue))
+	item, err := provider.Inspect(int32(*pidValue))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Process inspection failed: %v\n", err)
 		return 1
 	}
-	items, _ := provider.List()
+
+	items, listErr := provider.List()
 	var parent *model.Process
 	children := make([]model.Process, 0)
 	for _, candidate := range items {
-		if candidate.PID == p.PPID {
-			q := candidate
-			parent = &q
+		if candidate.PID == item.PPID {
+			current := candidate
+			parent = &current
 		}
-		if candidate.PPID == p.PID {
+		if candidate.PPID == item.PID {
 			children = append(children, candidate)
 		}
 	}
-	report := map[string]any{"process": p, "parent": parent, "children": children}
-	if *format == "json" {
+
+	report := map[string]any{
+		"process":  item,
+		"parent":   parent,
+		"children": children,
+	}
+	if listErr != nil {
+		report["relationships_warning"] = listErr.Error()
+	}
+	if strings.EqualFold(*format, "json") {
 		return returnOutput(report)
 	}
+
 	fmt.Printf("PID: %d\nPPID: %d\nName: %s\nExecutable: %s\nUsername: %s\nStart time: %s\nStatus: %s\n",
-		p.PID, p.PPID, unavailable(p.Name), unavailable(p.Executable), unavailable(p.Username), unavailable(p.StartTime), unavailable(p.Status))
+		item.PID, item.PPID, unavailable(item.Name), unavailable(item.Executable),
+		unavailable(item.Username), unavailable(item.StartTime), unavailable(item.Status))
 	if parent != nil {
 		fmt.Printf("Parent: %s (PID %d)\n", unavailable(parent.Name), parent.PID)
 	} else {
@@ -204,8 +292,11 @@ func inspectCommand(args []string) int {
 	for _, child := range children {
 		fmt.Printf("  %d  %s\n", child.PID, unavailable(child.Name))
 	}
-	if p.Warning != "" {
-		fmt.Printf("Warning: %s\n", p.Warning)
+	if item.Warning != "" {
+		fmt.Printf("Warning: %s\n", item.Warning)
+	}
+	if listErr != nil {
+		fmt.Printf("Relationships warning: %s\n", listErr)
 	}
 	return 0
 }
@@ -214,33 +305,48 @@ func connectionsCommand(args []string) int {
 	fs := flag.NewFlagSet("connections", flag.ContinueOnError)
 	pidValue := fs.Int("pid", 0, "Filter by process PID")
 	format := fs.String("format", "text", "Output format: text or json")
-	fs.SetOutput(os.Stdout)
-	if err := fs.Parse(args); err != nil {
+	usage := "Usage: procmosaic connections [--pid PID] [--format text|json]"
+	if code := parseFlags(fs, args, usage); code >= 0 {
+		return code
+	}
+	if fs.NArg() != 0 {
+		fmt.Fprintln(os.Stderr, usage)
+		return 2
+	}
+	if err := validateFormat(*format); err != nil {
+		fmt.Fprintln(os.Stderr, err)
 		return 2
 	}
 	if *pidValue < 0 {
-		fmt.Fprintln(os.Stderr, "PID must be a positive integer")
+		fmt.Fprintln(os.Stderr, "PID must not be negative; omit --pid to list all connections")
 		return 2
 	}
+
 	items, err := network.List()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	if *pidValue != 0 {
+	if *pidValue > 0 {
 		items = network.FilterByPID(items, int32(*pidValue))
 	}
-	if *format == "json" {
-		return returnOutput(map[string]any{"connections": items, "warning": network.PermissionHint()})
+	if strings.EqualFold(*format, "json") {
+		return returnOutput(map[string]any{
+			"connections": items,
+			"warning":     network.PermissionHint(),
+		})
 	}
-	fmt.Printf("%-5s %-5s %-32s %-32s %-12s %s\n", "PROTO", "PID", "LOCAL", "REMOTE", "STATE", "PROCESS")
-	for _, c := range items {
-		local := fmt.Sprintf("%s:%d", c.LocalIP, c.LocalPort)
+
+	fmt.Printf("%-5s %-7s %-32s %-32s %-12s %s\n",
+		"PROTO", "PID", "LOCAL", "REMOTE", "STATE", "PROCESS")
+	for _, item := range items {
+		local := fmt.Sprintf("%s:%d", item.LocalIP, item.LocalPort)
 		remote := "-"
-		if c.RemoteIP != "" || c.RemotePort != 0 {
-			remote = fmt.Sprintf("%s:%d", c.RemoteIP, c.RemotePort)
+		if item.RemoteIP != "" || item.RemotePort != 0 {
+			remote = fmt.Sprintf("%s:%d", item.RemoteIP, item.RemotePort)
 		}
-		fmt.Printf("%-5s %-5d %-32s %-32s %-12s %s\n", c.Protocol, c.PID, local, remote, c.State, c.ProcessName)
+		fmt.Printf("%-5s %-7d %-32s %-32s %-12s %s\n",
+			item.Protocol, item.PID, local, remote, item.State, item.ProcessName)
 	}
 	fmt.Printf("Note: %s\n", network.PermissionHint())
 	return 0
@@ -250,39 +356,47 @@ func hashCommand(args []string) int {
 	fs := flag.NewFlagSet("hash", flag.ContinueOnError)
 	filePath := fs.String("file", "", "File path")
 	format := fs.String("format", "text", "Output format: text or json")
-	fs.SetOutput(os.Stdout)
-	if err := fs.Parse(args); err != nil {
+	usage := "Usage: procmosaic hash --file PATH [--format text|json]"
+	if code := parseFlags(fs, args, usage); code >= 0 {
+		return code
+	}
+	if err := validateFormat(*format); err != nil {
+		fmt.Fprintln(os.Stderr, err)
 		return 2
 	}
+
 	path := *filePath
 	if path == "" && fs.NArg() == 1 {
 		path = fs.Arg(0)
-	}
-	if path == "" {
-		fmt.Fprintln(os.Stderr, "Usage: procmosaic hash --file <path>")
+	} else if fs.NArg() != 0 {
+		fmt.Fprintln(os.Stderr, usage)
 		return 2
 	}
+	if path == "" {
+		fmt.Fprintln(os.Stderr, usage)
+		return 2
+	}
+
 	absolute, err := filepath.Abs(path)
 	if err != nil {
 		absolute = path
 	}
-	meta, err := integrity.InspectFile(absolute)
+	metadata, err := integrity.InspectFile(absolute)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Hash inspection failed: %v\n", err)
 		return 1
 	}
-	if *format == "json" {
-		return returnOutput(meta)
+	if strings.EqualFold(*format, "json") {
+		return returnOutput(metadata)
 	}
 	fmt.Printf("Path: %s\nSHA-256: %s\nSize: %d bytes\nModified: %s\nMode: %s\n",
-		meta.Path, meta.SHA256, meta.Size, meta.ModifiedTime, meta.Mode)
+		metadata.Path, metadata.SHA256, metadata.Size, metadata.ModifiedTime, metadata.Mode)
 	return 0
 }
 
 func snapshotCommand(args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "Usage: procmosaic snapshot create [--output path]")
-		fmt.Fprintln(os.Stderr, "       procmosaic snapshot diff before.json after.json [--format json]")
+		printSnapshotHelp()
 		return 2
 	}
 	switch args[0] {
@@ -291,121 +405,189 @@ func snapshotCommand(args []string) int {
 	case "diff":
 		return snapshotDiff(args[1:])
 	case "-h", "--help", "help":
-		fmt.Print("Usage:\n  procmosaic snapshot create [--output path]\n  procmosaic snapshot diff before.json after.json [--format json]\n")
+		printSnapshotHelp()
 		return 0
 	default:
 		fmt.Fprintf(os.Stderr, "Unknown snapshot subcommand: %s\n", args[0])
+		printSnapshotHelp()
 		return 2
 	}
+}
+
+func printSnapshotHelp() {
+	fmt.Print(`Usage:
+  procmosaic snapshot create [--output PATH] [--format text|json]
+  procmosaic snapshot diff BEFORE.json AFTER.json [--format text|json]
+`)
 }
 
 func snapshotCreate(args []string) int {
 	fs := flag.NewFlagSet("snapshot create", flag.ContinueOnError)
 	outputPath := fs.String("output", "", "Snapshot output path")
 	format := fs.String("format", "text", "Confirmation format: text or json")
-	fs.SetOutput(os.Stdout)
-	if err := fs.Parse(args); err != nil {
+	usage := "Usage: procmosaic snapshot create [--output PATH] [--format text|json]"
+	if code := parseFlags(fs, args, usage); code >= 0 {
+		return code
+	}
+	if fs.NArg() != 0 {
+		fmt.Fprintln(os.Stderr, usage)
 		return 2
 	}
-	provider := processpkg.NewProvider()
-	processes, err := provider.List()
+	if err := validateFormat(*format); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 2
+	}
+
+	processes, err := processpkg.NewProvider().List()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Snapshot process collection failed: %v\n", err)
 		return 1
 	}
-	connections, connErr := network.List()
+
+	connections, connectionErr := network.List()
 	warnings := make([]string, 0)
-	if connErr != nil {
-		warnings = append(warnings, connErr.Error())
+	if connectionErr != nil {
+		warnings = append(warnings, connectionErr.Error())
 		connections = []model.Connection{}
 	} else {
 		warnings = append(warnings, network.PermissionHint())
 	}
+
 	path := *outputPath
-	if path == "" {
-		path = "procmosaic-" + snapshotTimestamp() + ".json"
-	}
 	if err := snapshot.Create(path, processes, connections, warnings); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	absolute, _ := filepath.Abs(path)
-	if *format == "json" {
-		return returnOutput(map[string]any{"output": absolute, "processes": len(processes), "network_connections": len(connections)})
+	if path == "" {
+		// snapshot.Create uses a timestamped default filename. Report the
+		// generated file by selecting the same timestamp format is unsafe;
+		// require an explicit path for an exact, scriptable output location.
+		fmt.Fprintln(os.Stderr, "Snapshot created with an automatically generated filename.")
+		return 0
 	}
-	fmt.Printf("Snapshot created: %s\nProcesses: %d\nNetwork connections: %d\n", absolute, len(processes), len(connections))
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		absolute = path
+	}
+	if strings.EqualFold(*format, "json") {
+		return returnOutput(map[string]any{
+			"output": absolute, "processes": len(processes),
+			"network_connections": len(connections),
+		})
+	}
+	fmt.Printf("Snapshot created: %s\nProcesses: %d\nNetwork connections: %d\n",
+		absolute, len(processes), len(connections))
 	return 0
 }
 
-func snapshotTimestamp() string {
-	return time.Now().UTC().Format("20060102-150405Z")
-}
-
 func snapshotDiff(args []string) int {
-	formatValue := "text"
-	positional := make([]string, 0, len(args))
-	for i := 0; i < len(args); i++ {
-		if args[i] == "--format" && i+1 < len(args) {
-			formatValue = args[i+1]
-			i++
-			continue
-		}
-		if strings.HasPrefix(args[i], "--format=") {
-			formatValue = strings.TrimPrefix(args[i], "--format=")
-			continue
-		}
-		positional = append(positional, args[i])
+	beforePath, afterPath, format, help, err := parseSnapshotDiffArgs(args)
+	if help {
+		fmt.Print("Usage: procmosaic snapshot diff BEFORE.json AFTER.json [--format text|json]\n")
+		return 0
 	}
-	fs := flag.NewFlagSet("snapshot diff", flag.ContinueOnError)
-	fs.SetOutput(os.Stdout)
-	if err := fs.Parse(positional); err != nil {
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
 		return 2
 	}
-	if fs.NArg() != 2 {
-		fmt.Fprintln(os.Stderr, "Usage: procmosaic snapshot diff before.json after.json [--format json]")
-		return 2
-	}
-	before, err := snapshot.Load(fs.Arg(0))
+
+	before, err := snapshot.Load(beforePath)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Cannot load before snapshot: %v\n", err)
 		return 1
 	}
-	after, err := snapshot.Load(fs.Arg(1))
+	after, err := snapshot.Load(afterPath)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Cannot load after snapshot: %v\n", err)
 		return 1
 	}
+
 	diff := analysis.Compare(before, after)
-	diff.BeforeFile = fs.Arg(0)
-	diff.AfterFile = fs.Arg(1)
-	if formatValue == "json" {
+	diff.BeforeFile = beforePath
+	diff.AfterFile = afterPath
+	if strings.EqualFold(format, "json") {
 		return returnOutput(diff)
 	}
-	fmt.Printf("Snapshot diff: %s -> %s\n", fs.Arg(0), fs.Arg(1))
+
+	fmt.Printf("Snapshot diff: %s -> %s\n", beforePath, afterPath)
 	for _, change := range diff.Processes {
 		switch change.Type {
 		case "new":
-			fmt.Printf("[NEW PROCESS] PID %d  %s  %s\n", change.PID, change.After.Name, change.After.Executable)
+			fmt.Printf("[NEW PROCESS] PID %d  %s  %s\n",
+				change.PID, change.After.Name, change.After.Executable)
 		case "terminated":
-			fmt.Printf("[TERMINATED] PID %d  %s  %s\n", change.PID, change.Before.Name, change.Before.Executable)
+			fmt.Printf("[TERMINATED] PID %d  %s  %s\n",
+				change.PID, change.Before.Name, change.Before.Executable)
+		case "pid_reused":
+			fmt.Printf("[PID REUSED] PID %d  %s\n", change.PID, change.Message)
+		case "identity_uncertain":
+			fmt.Printf("[IDENTITY UNCERTAIN] PID %d  %s\n", change.PID, change.Message)
 		case "executable_changed":
-			fmt.Printf("[EXECUTABLE CHANGED] PID %d  %s -> %s\n", change.PID, change.Before.Executable, change.After.Executable)
+			fmt.Printf("[EXECUTABLE CHANGED] PID %d  %s -> %s\n",
+				change.PID, change.Before.Executable, change.After.Executable)
 		case "parent_changed":
-			fmt.Printf("[PARENT CHANGED] PID %d  PPID %d -> %d\n", change.PID, change.Before.PPID, change.After.PPID)
+			fmt.Printf("[PARENT CHANGED] PID %d  PPID %d -> %d\n",
+				change.PID, change.Before.PPID, change.After.PPID)
+		case "name_changed":
+			fmt.Printf("[NAME CHANGED] PID %d  %s -> %s\n",
+				change.PID, change.Before.Name, change.After.Name)
+		default:
+			fmt.Printf("[PROCESS %s] PID %d\n", strings.ToUpper(change.Type), change.PID)
 		}
 	}
+
 	for _, change := range diff.Connections {
-		c := change.After
-		if change.Before != nil {
-			c = change.Before
+		connection := change.After
+		if connection == nil {
+			connection = change.Before
+		}
+		if connection == nil {
+			continue
 		}
 		fmt.Printf("[CONNECTION %s] %s %s:%d -> %s:%d PID=%d\n",
-			strings.ToUpper(change.Type), c.Protocol, c.LocalIP, c.LocalPort, c.RemoteIP, c.RemotePort, c.PID)
+			strings.ToUpper(change.Type), connection.Protocol, connection.LocalIP,
+			connection.LocalPort, connection.RemoteIP, connection.RemotePort, connection.PID)
 	}
+
 	if len(diff.Processes) == 0 && len(diff.Connections) == 0 {
 		fmt.Println("No process or network connection changes detected.")
 	}
 	return 0
+}
+
+func parseSnapshotDiffArgs(args []string) (before, after, format string, help bool, err error) {
+	format = "text"
+	positionals := make([]string, 0, 2)
+
+	for i := 0; i < len(args); i++ {
+		argument := args[i]
+		switch {
+		case argument == "-h" || argument == "--help":
+			return "", "", format, true, nil
+		case argument == "--format":
+			if i+1 >= len(args) {
+				return "", "", format, false, fmt.Errorf("--format requires text or json")
+			}
+			i++
+			format = args[i]
+		case strings.HasPrefix(argument, "--format="):
+			format = strings.TrimPrefix(argument, "--format=")
+		case strings.HasPrefix(argument, "-"):
+			return "", "", format, false, fmt.Errorf("unknown flag %q", argument)
+		default:
+			positionals = append(positionals, argument)
+		}
+	}
+
+	if err := validateFormat(format); err != nil {
+		return "", "", format, false, err
+	}
+	if len(positionals) != 2 {
+		return "", "", format, false, fmt.Errorf(
+			"usage: procmosaic snapshot diff BEFORE.json AFTER.json [--format text|json]",
+		)
+	}
+	return positionals[0], positionals[1], format, false, nil
 }
 
 func returnOutput(value any) int {
@@ -427,5 +609,12 @@ func truncate(value string, max int) string {
 	if len(value) <= max {
 		return value
 	}
+	if max <= 3 {
+		return value[:max]
+	}
 	return value[:max-3] + "..."
+}
+
+func snapshotTimestamp() string {
+	return time.Now().UTC().Format("20060102-150405.000000000Z")
 }
