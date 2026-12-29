@@ -166,6 +166,9 @@ func TestCommandHelpDoesNotShowBanner(t *testing.T) {
 			if strings.Contains(got, " ___ ___  ___  __  __  ___  ___") {
 				t.Fatalf("command-specific help unexpectedly contains the global banner:\n%s", got)
 			}
+			if !strings.Contains(got, "DESCRIPTION") || !strings.Contains(got, "EXAMPLES") {
+				t.Fatalf("command-specific help is missing descriptive sections:\n%s", got)
+			}
 		})
 	}
 }
@@ -183,5 +186,20 @@ func TestVersionDoesNotShowBanner(t *testing.T) {
 	}
 	if got != "procmosaic 0.1.1-dev\n" {
 		t.Fatalf("unexpected version output: %q", got)
+	}
+}
+
+func TestProcessesHelpExplainsFormatOption(t *testing.T) {
+	var exitCode int
+	got := captureStdout(t, func() {
+		exitCode = Run([]string{"processes", "--help"})
+	})
+	if exitCode != 0 {
+		t.Fatalf("Run(processes --help) = %d, want 0", exitCode)
+	}
+	for _, expected := range []string{"List processes visible", "--format text|json", "procmosaic processes --format json"} {
+		if !strings.Contains(got, expected) {
+			t.Errorf("processes help is missing %q:\n%s", expected, got)
+		}
 	}
 }
