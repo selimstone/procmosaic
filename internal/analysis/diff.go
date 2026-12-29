@@ -2,6 +2,7 @@ package analysis
 
 import (
 	"fmt"
+	"sort"
 
 	"github.com/selimstone/procmosaic/internal/model"
 	"github.com/selimstone/procmosaic/internal/snapshot"
@@ -28,90 +29,164 @@ type Diff struct {
 	Connections []ConnectionChange `json:"network_connection_changes"`
 }
 
-func ProcessKey(p model.Process) string {
-	return fmt.Sprintf("%d|%s|%s", p.PID, p.StartTime, p.Executable)
-}
-
+// Compare correlates processes by PID and uses start time to distinguish a
+// continuing process from PID reuse. Missing start times are treated as
+// incomplete evidence, not as proof that a process was replaced.
 func Compare(before, after snapshot.Snapshot) Diff {
-	d := Diff{
+	diff := Diff{
 		BeforeFile:  before.CreatedAt,
 		AfterFile:   after.CreatedAt,
 		Processes:   make([]ProcessChange, 0),
 		Connections: make([]ConnectionChange, 0),
 	}
-	oldByKey := make(map[string]model.Process)
-	newByKey := make(map[string]model.Process)
-	oldByPID := make(map[int32]model.Process)
-	newByPID := make(map[int32]model.Process)
-	for _, p := range before.Processes {
-		oldByKey[ProcessKey(p)] = p
-		oldByPID[p.PID] = p
-	}
-	for _, p := range after.Processes {
-		newByKey[ProcessKey(p)] = p
-		newByPID[p.PID] = p
-	}
-	matchedNew := make(map[string]bool)
-	matchedOld := make(map[string]bool)
 
-	for key := range oldByKey {
-		if new, ok := newByKey[key]; ok {
-			matchedOld[key] = true
-			matchedNew[ProcessKey(new)] = true
-		}
+	oldByPID := indexProcesses(before.Processes)
+	newByPID := indexProcesses(after.Processes)
+	pids := make(map[int32]struct{}, len(oldByPID)+len(newByPID))
+	for pid := range oldByPID {
+		pids[pid] = struct{}{}
 	}
-	for pid, old := range oldByPID {
-		if new, ok := newByPID[pid]; ok {
-			oldKey, newKey := ProcessKey(old), ProcessKey(new)
-			if matchedOld[oldKey] || matchedNew[newKey] {
-				continue
-			}
-			if old.Executable != new.Executable && old.Executable != "" && new.Executable != "" {
-				d.Processes = append(d.Processes, ProcessChange{Type: "executable_changed", PID: pid, Before: &old, After: &new})
-			} else if old.PPID != new.PPID {
-				d.Processes = append(d.Processes, ProcessChange{Type: "parent_changed", PID: pid, Before: &old, After: &new})
-			} else if old.StartTime != new.StartTime {
-				d.Processes = append(d.Processes, ProcessChange{Type: "pid_reused", PID: pid, Before: &old, After: &new})
-			}
-			matchedOld[oldKey] = true
-			matchedNew[newKey] = true
-		}
-	}
-	for key, old := range oldByKey {
-		if !matchedOld[key] {
-			v := old
-			d.Processes = append(d.Processes, ProcessChange{Type: "terminated", PID: old.PID, Before: &v})
-		}
-	}
-	for key, new := range newByKey {
-		if !matchedNew[key] {
-			v := new
-			d.Processes = append(d.Processes, ProcessChange{Type: "new", PID: new.PID, After: &v})
-		}
+	for pid := range newByPID {
+		pids[pid] = struct{}{}
 	}
 
-	oldConns := connectionSet(before.Connections)
-	newConns := connectionSet(after.Connections)
-	for key, old := range oldConns {
-		if _, ok := newConns[key]; !ok {
-			v := old
-			d.Connections = append(d.Connections, ConnectionChange{Type: "removed", Before: &v})
+	orderedPIDs := make([]int32, 0, len(pids))
+	for pid := range pids {
+		orderedPIDs = append(orderedPIDs, pid)
+	}
+	sort.Slice(orderedPIDs, func(i, j int) bool { return orderedPIDs[i] < orderedPIDs[j] })
+
+	for _, pid := range orderedPIDs {
+		oldProcess, hadBefore := oldByPID[pid]
+		newProcess, hasAfter := newByPID[pid]
+
+		switch {
+		case !hadBefore && hasAfter:
+			current := newProcess
+			diff.Processes = append(diff.Processes, ProcessChange{
+				Type: "new", PID: pid, After: &current,
+			})
+			continue
+		case hadBefore && !hasAfter:
+			previous := oldProcess
+			diff.Processes = append(diff.Processes, ProcessChange{
+				Type: "terminated", PID: pid, Before: &previous,
+			})
+			continue
+		case !hadBefore || !hasAfter:
+			continue
+		}
+
+		previous := oldProcess
+		current := newProcess
+
+		if previous.StartTime != "" && current.StartTime != "" &&
+			previous.StartTime != current.StartTime {
+			diff.Processes = append(diff.Processes, ProcessChange{
+				Type: "pid_reused",
+				PID:  pid,
+				Before: &previous,
+				After:  &current,
+				Message: "The process start time changed while the PID stayed the same; " +
+					"the original process has likely exited and the PID has been reused.",
+			})
+			continue
+		}
+
+		if (previous.StartTime == "") != (current.StartTime == "") {
+			diff.Processes = append(diff.Processes, ProcessChange{
+				Type:    "identity_uncertain",
+				PID:     pid,
+				Before:  &previous,
+				After:   &current,
+				Message: "A start time is missing in one snapshot, so PID reuse cannot be ruled out.",
+			})
+		}
+
+		if previous.Executable != "" && current.Executable != "" &&
+			previous.Executable != current.Executable {
+			diff.Processes = append(diff.Processes, ProcessChange{
+				Type: "executable_changed", PID: pid, Before: &previous, After: &current,
+			})
+		}
+		if previous.PPID != current.PPID {
+			diff.Processes = append(diff.Processes, ProcessChange{
+				Type: "parent_changed", PID: pid, Before: &previous, After: &current,
+			})
+		}
+		if previous.Name != "" && current.Name != "" && previous.Name != current.Name {
+			diff.Processes = append(diff.Processes, ProcessChange{
+				Type: "name_changed", PID: pid, Before: &previous, After: &current,
+			})
 		}
 	}
-	for key, new := range newConns {
-		if _, ok := oldConns[key]; !ok {
-			v := new
-			d.Connections = append(d.Connections, ConnectionChange{Type: "new", After: &v})
+
+	diff.Connections = compareConnections(before.Connections, after.Connections)
+
+	sort.Slice(diff.Processes, func(i, j int) bool {
+		if diff.Processes[i].PID != diff.Processes[j].PID {
+			return diff.Processes[i].PID < diff.Processes[j].PID
+		}
+		return diff.Processes[i].Type < diff.Processes[j].Type
+	})
+
+	return diff
+}
+
+func indexProcesses(items []model.Process) map[int32]model.Process {
+	indexed := make(map[int32]model.Process, len(items))
+	for _, item := range items {
+		// A real process snapshot has one record per PID. If a malformed
+		// snapshot contains duplicates, preserve the first record.
+		if _, exists := indexed[item.PID]; !exists {
+			indexed[item.PID] = item
 		}
 	}
-	return d
+	return indexed
+}
+
+func compareConnections(before, after []model.Connection) []ConnectionChange {
+	oldConnections := connectionSet(before)
+	newConnections := connectionSet(after)
+
+	oldKeys := sortedConnectionKeys(oldConnections)
+	newKeys := sortedConnectionKeys(newConnections)
+
+	changes := make([]ConnectionChange, 0)
+	for _, key := range oldKeys {
+		if _, exists := newConnections[key]; !exists {
+			previous := oldConnections[key]
+			changes = append(changes, ConnectionChange{Type: "removed", Before: &previous})
+		}
+	}
+	for _, key := range newKeys {
+		if _, exists := oldConnections[key]; !exists {
+			current := newConnections[key]
+			changes = append(changes, ConnectionChange{Type: "new", After: &current})
+		}
+	}
+	return changes
 }
 
 func connectionSet(items []model.Connection) map[string]model.Connection {
-	out := make(map[string]model.Connection)
-	for _, c := range items {
-		key := fmt.Sprintf("%s|%s|%d|%s|%d|%s|%d", c.Protocol, c.LocalIP, c.LocalPort, c.RemoteIP, c.RemotePort, c.State, c.PID)
-		out[key] = c
+	out := make(map[string]model.Connection, len(items))
+	for _, item := range items {
+		out[connectionKey(item)] = item
 	}
 	return out
+}
+
+func sortedConnectionKeys(items map[string]model.Connection) []string {
+	keys := make([]string, 0, len(items))
+	for key := range items {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+func connectionKey(item model.Connection) string {
+	return fmt.Sprintf("%s|%s|%d|%s|%d|%s|%d",
+		item.Protocol, item.LocalIP, item.LocalPort, item.RemoteIP,
+		item.RemotePort, item.State, item.PID)
 }
