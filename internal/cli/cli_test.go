@@ -59,3 +59,20 @@ func TestTruncatePreservesUTF8(t *testing.T) {
 		t.Fatalf("truncate() = %q, want %q", got, "ağ...")
 	}
 }
+
+func TestProcessesRejectsUnsupportedOutputFormat(t *testing.T) {
+	if code := Run([]string{"processes", "--format", "xml"}); code != 2 {
+		t.Fatalf("Run() returned %d, want exit code 2 for unsupported output format", code)
+	}
+}
+
+func TestValidateFormat(t *testing.T) {
+	for _, format := range []string{"text", "json", "TEXT", "JSON"} {
+		if err := validateFormat(format); err != nil {
+			t.Errorf("validateFormat(%q) returned unexpected error: %v", format, err)
+		}
+	}
+	if err := validateFormat("xml"); err == nil {
+		t.Fatal("validateFormat should reject unsupported formats")
+	}
+}
