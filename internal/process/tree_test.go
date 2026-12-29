@@ -43,8 +43,11 @@ func TestBuildTreeRetainsCyclesAndOrphans(t *testing.T) {
 	if roots[0].Process.PID != 1 || roots[1].Process.PID != 5 {
 		t.Fatalf("unexpected normal root order: %#v", roots)
 	}
-	if !roots[2].Detached {
-		t.Fatal("cycle component root should be marked detached")
+	if !roots[2].Detached || !roots[3].Detached {
+		t.Fatal("both cycle component roots should be marked detached")
+	}
+	if roots[2].Process.PID != 4 || roots[3].Process.PID != 6 {
+		t.Fatalf("unexpected detached component roots: %d and %d", roots[2].Process.PID, roots[3].Process.PID)
 	}
 }
 
