@@ -67,7 +67,13 @@ jobs:
           Invoke-SmokeCheck "snapshot creation" { & $binary snapshot create --output $snapshot | Out-Null }
           Invoke-SmokeCheck "snapshot comparison" { & $binary snapshot diff $snapshot $snapshot --format json | Out-Null }
           Invoke-SmokeCheck "snapshot overwrite protection" { & $binary snapshot create --output $snapshot 2>$null } 1
-          Invoke-SmokeCheck "invalid format exit code" { & $binary processes --format xml 2>$null } 2
+
+          Write-Host "Smoke test: invalid format exit code"
+          & $binary processes --format xml *> $null
+          $invalidFormatExitCode = $LASTEXITCODE
+          if ($invalidFormatExitCode -ne 2) {
+            throw "Invalid format returned exit code $invalidFormatExitCode; expected 2."
+          }
 
   test-linux:
     runs-on: ubuntu-latest
