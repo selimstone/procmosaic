@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/selimstone/procmosaic/internal/analysis"
 	"github.com/selimstone/procmosaic/internal/integrity"
@@ -46,7 +47,7 @@ func Run(args []string) int {
 	case "snapshot":
 		return snapshotCommand(args[1:])
 	default:
-		fmt.Fprintf(os.Stderr, "Unknown command: %s\nRun 'procmosaic --help' for usage.\n", args[0])
+		fmt.Fprintf(os.Stderr, "Unknown command: %s\nRun 'procmosaic --help' for usage.\n", safeText(args[0]))
 		return 2
 	}
 }
@@ -126,10 +127,10 @@ func processesCommand(args []string) int {
 		fmt.Printf("%-8d %-8d %-16s %-20s %-12s %-24s %s\n",
 			item.PID,
 			item.PPID,
-			truncate(item.Username, 16),
-			truncate(item.StartTime, 20),
-			truncate(item.Status, 12),
-			truncate(item.Name, 24),
+			truncate(safeText(item.Username), 16),
+			truncate(safeText(item.StartTime), 20),
+			truncate(safeText(item.Status), 12),
+			truncate(safeText(item.Name), 24),
 			item.Executable,
 		)
 		if item.Warning != "" {
@@ -198,6 +199,8 @@ func renderTree(node *processpkg.TreeNode, prefix string, last, root bool) {
 	name := node.Process.Name
 	if name == "" {
 		name = "<unavailable>"
+	} else {
+		name = safeText(name)
 	}
 
 	if root {
@@ -293,10 +296,10 @@ func inspectCommand(args []string) int {
 		fmt.Printf("  %d  %s\n", child.PID, unavailable(child.Name))
 	}
 	if item.Warning != "" {
-		fmt.Printf("Warning: %s\n", item.Warning)
+		fmt.Printf("Warning: %s\n", safeText(item.Warning))
 	}
 	if listErr != nil {
-		fmt.Printf("Relationships warning: %s\n", listErr)
+		fmt.Printf("Relationships warning: %s\n", safeText(listErr.Error()))
 	}
 	return 0
 }
@@ -340,13 +343,13 @@ func connectionsCommand(args []string) int {
 	fmt.Printf("%-5s %-7s %-32s %-32s %-12s %s\n",
 		"PROTO", "PID", "LOCAL", "REMOTE", "STATE", "PROCESS")
 	for _, item := range items {
-		local := fmt.Sprintf("%s:%d", item.LocalIP, item.LocalPort)
+		local := fmt.Sprintf("%s:%d", safeText(item.LocalIP), item.LocalPort)
 		remote := "-"
 		if item.RemoteIP != "" || item.RemotePort != 0 {
-			remote = fmt.Sprintf("%s:%d", item.RemoteIP, item.RemotePort)
+			remote = fmt.Sprintf("%s:%d", safeText(item.RemoteIP), item.RemotePort)
 		}
 		fmt.Printf("%-5s %-7d %-32s %-32s %-12s %s\n",
-			item.Protocol, item.PID, local, remote, item.State, item.ProcessName)
+			safeText(item.Protocol), item.PID, local, remote, safeText(item.State), safeText(item.ProcessName))
 	}
 	fmt.Printf("Note: %s\n", network.PermissionHint())
 	return 0
@@ -390,7 +393,7 @@ func hashCommand(args []string) int {
 		return returnOutput(metadata)
 	}
 	fmt.Printf("Path: %s\nSHA-256: %s\nSize: %d bytes\nModified: %s\nMode: %s\n",
-		metadata.Path, metadata.SHA256, metadata.Size, metadata.ModifiedTime, metadata.Mode)
+		safeText(metadata.Path), metadata.SHA256, metadata.Size, safeText(metadata.ModifiedTime), safeText(metadata.Mode))
 	return 0
 }
 
@@ -472,7 +475,7 @@ func snapshotCreate(args []string) int {
 		})
 	}
 	fmt.Printf("Snapshot created: %s\nProcesses: %d\nNetwork connections: %d\n",
-		absolute, len(processes), len(connections))
+		safeText(absolute), len(processes), len(connections))
 	return 0
 }
 
@@ -505,28 +508,28 @@ func snapshotDiff(args []string) int {
 		return returnOutput(diff)
 	}
 
-	fmt.Printf("Snapshot diff: %s -> %s\n", beforePath, afterPath)
+	fmt.Printf("Snapshot diff: %s -> %s\n", safeText(beforePath), safeText(afterPath))
 	for _, change := range diff.Processes {
 		switch change.Type {
 		case "new":
 			fmt.Printf("[NEW PROCESS] PID %d  %s  %s\n",
-				change.PID, change.After.Name, change.After.Executable)
+				change.PID, safeText(change.After.Name), safeText(change.After.Executable))
 		case "terminated":
 			fmt.Printf("[TERMINATED] PID %d  %s  %s\n",
-				change.PID, change.Before.Name, change.Before.Executable)
+				change.PID, safeText(change.Before.Name), safeText(change.Before.Executable))
 		case "pid_reused":
-			fmt.Printf("[PID REUSED] PID %d  %s\n", change.PID, change.Message)
+			fmt.Printf("[PID REUSED] PID %d  %s\n", change.PID, safeText(change.Message))
 		case "identity_uncertain":
-			fmt.Printf("[IDENTITY UNCERTAIN] PID %d  %s\n", change.PID, change.Message)
+			fmt.Printf("[IDENTITY UNCERTAIN] PID %d  %s\n", change.PID, safeText(change.Message))
 		case "executable_changed":
 			fmt.Printf("[EXECUTABLE CHANGED] PID %d  %s -> %s\n",
-				change.PID, change.Before.Executable, change.After.Executable)
+				change.PID, safeText(change.Before.Executable), safeText(change.After.Executable))
 		case "parent_changed":
 			fmt.Printf("[PARENT CHANGED] PID %d  PPID %d -> %d\n",
 				change.PID, change.Before.PPID, change.After.PPID)
 		case "name_changed":
 			fmt.Printf("[NAME CHANGED] PID %d  %s -> %s\n",
-				change.PID, change.Before.Name, change.After.Name)
+				change.PID, safeText(change.Before.Name), safeText(change.After.Name))
 		default:
 			fmt.Printf("[PROCESS %s] PID %d\n", strings.ToUpper(change.Type), change.PID)
 		}
@@ -541,8 +544,8 @@ func snapshotDiff(args []string) int {
 			continue
 		}
 		fmt.Printf("[CONNECTION %s] %s %s:%d -> %s:%d PID=%d\n",
-			strings.ToUpper(change.Type), connection.Protocol, connection.LocalIP,
-			connection.LocalPort, connection.RemoteIP, connection.RemotePort, connection.PID)
+			strings.ToUpper(change.Type), safeText(connection.Protocol), safeText(connection.LocalIP),
+			connection.LocalPort, safeText(connection.RemoteIP), connection.RemotePort, connection.PID)
 	}
 
 	if len(diff.Processes) == 0 && len(diff.Connections) == 0 {
@@ -598,17 +601,30 @@ func unavailable(value string) string {
 	if value == "" {
 		return "<unavailable>"
 	}
-	return value
+	return safeText(value)
+}
+
+func safeText(value string) string {
+	var builder strings.Builder
+	for _, char := range value {
+		if unicode.IsControl(char) {
+			builder.WriteString(fmt.Sprintf("\\u%04x", char))
+			continue
+		}
+		builder.WriteRune(char)
+	}
+	return builder.String()
 }
 
 func truncate(value string, max int) string {
-	if len(value) <= max {
+	runes := []rune(value)
+	if len(runes) <= max {
 		return value
 	}
 	if max <= 3 {
-		return value[:max]
+		return string(runes[:max])
 	}
-	return value[:max-3] + "..."
+	return string(runes[:max-3]) + "..."
 }
 
 func snapshotTimestamp() string {
