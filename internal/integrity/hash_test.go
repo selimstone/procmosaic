@@ -1,0 +1,28 @@
+package integrity
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestInspectFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "test.bin")
+	data := []byte("procmosaic")
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	meta, err := InspectFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(data)
+	if meta.SHA256 != hex.EncodeToString(sum[:]) {
+		t.Fatalf("hash mismatch: %s", meta.SHA256)
+	}
+	if meta.Size != int64(len(data)) {
+		t.Fatalf("size mismatch: %d", meta.Size)
+	}
+}
