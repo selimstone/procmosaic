@@ -23,7 +23,7 @@ Go 1.26 veya üzeri gerekir. Depoyu klonladıktan sonra işletim sistemine uygun
 ```powershell
 git clone https://github.com/selimstone/procmosaic.git
 cd procmosaic
-.\\scripts\\install.ps1
+.\scripts\install.ps1
 ```
 
 **Linux:**
@@ -107,7 +107,7 @@ Go 1.26 or later is required. Clone the repository and run the installer for you
 ```powershell
 git clone https://github.com/selimstone/procmosaic.git
 cd procmosaic
-.\\scripts\\install.ps1
+.\scripts\install.ps1
 ```
 
 **Linux:**
