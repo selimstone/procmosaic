@@ -2,17 +2,17 @@
 
 **Windows ve Linux için süreç ve ağ bağlantısı inceleme aracı.**
 
-ProcMosaic; çalışan süreçleri, süreç ağaçlarını ve yerel TCP/UDP bağlantılarını inceleyen, dosyalar için SHA-256 hesaplayan ve yerel sistem anlık görüntülerini karşılaştıran açık kaynaklı bir CLI güvenlik aracıdır.
+ProcMosaic; çalışan süreçleri, süreç ağaçlarını ve yerel TCP/UDP bağlantılarını inceleyen, dosyalar için SHA-256 hesaplayan ve sistem anlık görüntülerini karşılaştıran açık kaynaklı bir komut satırı güvenlik aracıdır.
 
 **Durum:** Erken MVP. Geliştirme devam ediyor.
 
 ### Özellikler
 
-- Süreç keşfi, inceleme ve süreç ağacı
-- Süreçlerle ilişkilendirilebilen yerel ağ bağlantıları
-- Dosya SHA-256 ve temel metadata incelemesi
-- Yerel JSON snapshot oluşturma ve karşılaştırma
-- Metin ve JSON çıktısı
+- Süreçleri listeleme ve ayrıntılı inceleme
+- Süreçler arasındaki ilişkileri ağaç görünümünde gösterme
+- Yerel ağ bağlantılarını inceleme
+- Dosyalar için SHA-256 hesaplama
+- Sistem anlık görüntüsü oluşturma ve karşılaştırma
 
 ### Kurulum
 
@@ -23,7 +23,7 @@ Go 1.26 veya üzeri gerekir. Depoyu klonladıktan sonra işletim sistemine uygun
 ```powershell
 git clone https://github.com/selimstone/procmosaic.git
 cd procmosaic
-.\scripts\install.ps1
+.\\scripts\\install.ps1
 ```
 
 **Linux:**
@@ -34,27 +34,51 @@ cd procmosaic
 ./scripts/install.sh
 ```
 
-Kurulumdan sonra yeni bir terminal açıp doğrudan kullan:
+Kurulumdan sonra yeni bir terminal açıp `procmosaic` komutunu kullanabilirsin.
 
-```text
-procmosaic
-procmosaic --help
-procmosaic processes
-procmosaic inspect --pid 1234
-```
+### Komutlar
 
-Kurulum betikleri uygulamayı kullanıcı dizinine yükler ve PATH'e ekler. Ana yardım ekranında ASCII logo görünür; normal komutlar, sürüm ve JSON çıktıları logosuz kalır.
-
-Elle derlemek için:
+Tüm komutları ve kısa açıklamalarını görmek için:
 
 ```bash
-go build -o procmosaic ./cmd/procmosaic
-./procmosaic --help
+procmosaic --help
 ```
 
-Windows'ta çıktı adı `procmosaic.exe` olmalıdır.
+Belirli bir komutun kullanımını ve seçeneklerini görmek için:
 
-Ağ bağlantılarının süreç sahipliği işletim sistemi izinlerine bağlıdır; bazı bilgiler kullanılamayabilir. ProcMosaic normal kullanımda salt okunurdur ve verileri yerel olarak işler.
+```bash
+procmosaic <command> --help
+```
+
+Örneğin: `procmosaic inspect --help`
+
+| Komut | Açıklama |
+| --- | --- |
+| `processes` | Çalışan işlemleri listeler. |
+| `tree` | İşlemler arasındaki ebeveyn-çocuk ilişkilerini süreç ağacı olarak gösterir. |
+| `inspect` | Belirtilen işlemi ayrıntılı olarak inceler. |
+| `connections` | Bilgisayardaki yerel TCP ve UDP ağ bağlantılarını listeler. |
+| `hash` | Belirtilen dosyanın SHA-256 özetini hesaplar. |
+| `snapshot create` | O an görülebilen süreçleri ve ağ bağlantılarını bir dosyaya kaydeder. |
+| `snapshot diff` | İki anlık görüntüyü karşılaştırır ve aralarındaki değişiklikleri gösterir. |
+| `version` | ProcMosaic sürümünü gösterir. |
+
+### Örnekler
+
+```bash
+procmosaic processes
+procmosaic tree
+procmosaic inspect --pid 1234
+procmosaic connections
+procmosaic hash --file ./README.md
+procmosaic snapshot create --output before.json
+procmosaic snapshot diff before.json after.json
+procmosaic version
+```
+
+Örneklerdeki `1234` değerini incelemek istediğin işlemin gerçek PID değeriyle değiştir.
+
+Ağ bağlantılarının hangi sürece ait olduğunun belirlenmesi işletim sistemi izinlerine bağlıdır; bazı bilgiler kullanılamayabilir. ProcMosaic normal kullanımda salt okunurdur ve verileri yerel olarak işler.
 
 ---
 
@@ -62,17 +86,17 @@ Ağ bağlantılarının süreç sahipliği işletim sistemi izinlerine bağlıd�
 
 **A process and network connection inspection tool for Windows and Linux.**
 
-ProcMosaic is an open-source CLI security tool for inspecting running processes, process trees, and local TCP/UDP connections, calculating file SHA-256 hashes, and comparing local system snapshots.
+ProcMosaic is an open-source command-line security tool for inspecting running processes, process trees, and local TCP/UDP connections, calculating SHA-256 file hashes, and comparing system snapshots.
 
 **Status:** Early MVP. Development is ongoing.
 
 ### Features
 
-- Process discovery, inspection, and process trees
-- Local network connections with best-effort process correlation
-- File SHA-256 and basic metadata inspection
-- Local JSON snapshots and snapshot comparison
-- Text and JSON output
+- List and inspect running processes
+- Display relationships between processes as a tree
+- Inspect local network connections
+- Calculate SHA-256 file hashes
+- Create and compare system snapshots
 
 ### Installation
 
@@ -83,7 +107,7 @@ Go 1.26 or later is required. Clone the repository and run the installer for you
 ```powershell
 git clone https://github.com/selimstone/procmosaic.git
 cd procmosaic
-.\scripts\install.ps1
+.\\scripts\\install.ps1
 ```
 
 **Linux:**
@@ -94,18 +118,51 @@ cd procmosaic
 ./scripts/install.sh
 ```
 
-Open a new terminal and run `procmosaic` directly. The installers place the binary in a per-user directory and add it to PATH. The ASCII logo appears only on the top-level help screen; normal commands, version, and JSON output remain banner-free.
+After installation, open a new terminal and use the `procmosaic` command.
 
-For a manual build:
+### Commands
+
+To see all available commands and brief descriptions:
 
 ```bash
-go build -o procmosaic ./cmd/procmosaic
-./procmosaic --help
+procmosaic --help
 ```
 
-On Windows, use `procmosaic.exe` as the output filename.
+To view usage information and options for a specific command:
 
-Process ownership for network connections depends on operating-system permissions; some details may be unavailable. ProcMosaic is read-only during normal use and processes data locally.
+```bash
+procmosaic <command> --help
+```
+
+For example: `procmosaic inspect --help`
+
+| Command | Description |
+| --- | --- |
+| `processes` | Lists running processes. |
+| `tree` | Displays parent-child relationships between processes as a process tree. |
+| `inspect` | Inspects the specified process in detail. |
+| `connections` | Lists local TCP and UDP network connections. |
+| `hash` | Calculates the SHA-256 hash of the specified file. |
+| `snapshot create` | Saves the currently visible processes and network connections to a file. |
+| `snapshot diff` | Compares two snapshots and shows the changes between them. |
+| `version` | Displays the ProcMosaic version. |
+
+### Examples
+
+```bash
+procmosaic processes
+procmosaic tree
+procmosaic inspect --pid 1234
+procmosaic connections
+procmosaic hash --file ./README.md
+procmosaic snapshot create --output before.json
+procmosaic snapshot diff before.json after.json
+procmosaic version
+```
+
+Replace `1234` in the examples with the actual PID of the process you want to inspect.
+
+Identifying which process owns a network connection depends on operating-system permissions; some details may be unavailable. ProcMosaic is read-only during normal use and processes data locally.
 
 ---
 
