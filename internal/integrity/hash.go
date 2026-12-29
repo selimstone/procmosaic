@@ -17,26 +17,30 @@ func InspectFile(path string) (model.FileMetadata, error) {
 	if err != nil {
 		return model.FileMetadata{}, err
 	}
-	if info.IsDir() {
-		return model.FileMetadata{}, fmt.Errorf("path is a directory, not a file")
+	if !info.Mode().IsRegular() {
+		return model.FileMetadata{}, fmt.Errorf("path is not a regular file")
 	}
-	f, err := os.Open(path)
+
+	file, err := os.Open(path)
 	if err != nil {
 		return model.FileMetadata{}, err
 	}
-	defer f.Close()
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return model.FileMetadata{}, err
+	defer file.Close()
+
+	hash := sha256.New()
+	if _, err := io.Copy(hash, file); err != nil {
+		return model.FileMetadata{}, fmt.Errorf("calculate SHA-256: %w", err)
 	}
+
 	absolute, err := filepath.Abs(path)
 	if err != nil {
 		absolute = path
 	}
+
 	return model.FileMetadata{
 		Path:         absolute,
 		Size:         info.Size(),
-		SHA256:       hex.EncodeToString(h.Sum(nil)),
+		SHA256:       hex.EncodeToString(hash.Sum(nil)),
 		ModifiedTime: info.ModTime().UTC().Format(time.RFC3339Nano),
 		Mode:         info.Mode().String(),
 	}, nil
