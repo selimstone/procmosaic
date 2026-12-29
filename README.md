@@ -4,7 +4,7 @@
 
 ProcMosaic; çalışan süreçleri, süreç ağaçlarını ve yerel TCP/UDP bağlantılarını inceleyen, dosyalar için SHA-256 hesaplayan ve sistem anlık görüntülerini karşılaştıran açık kaynaklı bir komut satırı güvenlik aracıdır.
 
-**Durum:** Erken MVP. Geliştirme devam ediyor.
+**Durum:** Erken MVP. Sistem genelinde görünürlük için Collector mimarisi geliştiriliyor.
 
 ### Özellikler
 
@@ -13,6 +13,7 @@ ProcMosaic; çalışan süreçleri, süreç ağaçlarını ve yerel TCP/UDP bağ
 - Yerel ağ bağlantılarını inceleme
 - Dosyalar için SHA-256 hesaplama
 - Sistem anlık görüntüsü oluşturma ve karşılaştırma
+- Sistem genelinde süreç ve bağlantı görünürlüğü sağlayacak ayrıcalıklı, salt-okunur Collector (geliştirme aşamasında)
 
 ### Kurulum
 
@@ -80,7 +81,13 @@ procmosaic version
 
 Örneklerdeki `1234` değerini incelemek istediğin işlemin gerçek PID değeriyle değiştir.
 
-Ağ bağlantılarının hangi sürece ait olduğunun belirlenmesi işletim sistemi izinlerine bağlıdır; bazı bilgiler kullanılamayabilir. ProcMosaic normal kullanımda salt okunurdur ve verileri yerel olarak işler.
+### Sistem genelinde görünürlük
+
+ProcMosaic'in temel hedefi, süreç ve ağ bağlantısı bilgisini yalnızca komutu çalıştıran kullanıcının erişebildiği alanla sınırlamamaktır. Bunun için kurulum sırasında açıkça yetkilendirilen, CLI'dan ayrı çalışan yerel bir Collector tasarlanıyor. Windows'ta Windows Service, Linux'ta systemd servisi olarak çalışacak Collector sistem genelindeki süreçleri ve TCP/UDP soketlerini mümkün olan en geniş desteklenen kapsamda toplayacak.
+
+Eksik veya süreçle ilişkilendirilemeyen kayıtlar sessizce atılmayacak; veri kaynağı, erişim durumu ve kısıtlama nedeni raporlanacak. CLI normal kullanıcı oturumunda kalacak; ayrıcalıklı Collector yerel ve salt-okunur veri sağlayacak.
+
+**Şeffaflık notu:** Collector henüz tamamlanmadı; mevcut MVP işletim sisteminin mevcut kullanıcıya sunduğu bilgilerle sınırlıdır. Korumalı süreçler, kernel nesneleri ve izole edilmiş namespace'ler gibi güvenlik sınırları aşılamaz; ProcMosaic bunları gizlemek yerine açıkça raporlayacaktır.
 
 ---
 
@@ -90,7 +97,7 @@ Ağ bağlantılarının hangi sürece ait olduğunun belirlenmesi işletim siste
 
 ProcMosaic is an open-source command-line security tool for inspecting running processes, process trees, and local TCP/UDP connections, calculating SHA-256 file hashes, and comparing system snapshots.
 
-**Status:** Early MVP. Development is ongoing.
+**Status:** Early MVP. The system-wide visibility Collector architecture is in development.
 
 ### Features
 
@@ -99,6 +106,7 @@ ProcMosaic is an open-source command-line security tool for inspecting running p
 - Inspect local network connections
 - Calculate SHA-256 file hashes
 - Create and compare system snapshots
+- Privileged, read-only Collector for system-wide process and connection visibility (in development)
 
 ### Installation
 
@@ -166,7 +174,13 @@ procmosaic version
 
 Replace `1234` in the examples with the actual PID of the process you want to inspect.
 
-Identifying which process owns a network connection depends on operating-system permissions; some details may be unavailable. ProcMosaic is read-only during normal use and processes data locally.
+### System-wide visibility
+
+ProcMosaic's core goal is to go beyond the data visible to the user who launches the CLI. A separate local Collector, explicitly authorized during installation, is being designed for this purpose. It will run as a Windows Service or Linux systemd service and collect system-wide process and TCP/UDP socket information with the broadest supported visibility.
+
+Records that are missing or cannot be correlated with a process will not be silently discarded; their source, access state, and restriction reason will be reported. The CLI remains usable from a regular user session while the privileged Collector provides local, read-only data.
+
+**Transparency note:** The Collector is not implemented yet; the current MVP is limited to information exposed to the current user by the operating system. Protected processes, kernel objects, and isolated namespaces remain security boundaries; ProcMosaic will report these limits instead of hiding them or attempting to bypass them.
 
 ---
 
