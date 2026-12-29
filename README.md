@@ -23,10 +23,10 @@ Collector yalnızca yerel iletişim kullanır. Süreçleri değiştirmez, askıy
 
 ## Kurulum
 
-Güncel geliştirme sürümünü almak için Collector feature dalını klonla:
+Depoyu klonla:
 
 ```shell
-git clone --branch feat/process-visibility-collector https://github.com/selimstone/procmosaic.git
+git clone https://github.com/selimstone/procmosaic.git
 cd procmosaic
 ```
 
@@ -121,10 +121,10 @@ Collector communication is local-only. It does not modify, suspend, or terminate
 
 ### Install
 
-Clone the Collector feature branch to get the current development version:
+Clone the repository:
 
 ```shell
-git clone --branch feat/process-visibility-collector https://github.com/selimstone/procmosaic.git
+git clone https://github.com/selimstone/procmosaic.git
 cd procmosaic
 ```
 
