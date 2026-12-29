@@ -98,7 +98,7 @@ func TestResponsePreservesRawJSONData(t *testing.T) {
 		Version:   ProtocolVersion,
 		RequestID: "response-1",
 		Success:   true,
-		Data:      []byte(\`{"processes":[{"pid":42}]}\`),
+		Data:      []byte(`{"processes":[{"pid":42}]}`),
 	}
 	if err := response.Validate(); err != nil {
 		t.Fatalf("Validate() error = %v", err)
@@ -108,7 +108,7 @@ func TestResponsePreservesRawJSONData(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Marshal() error = %v", err)
 	}
-	if !bytes.Contains(encoded, []byte(\`"data":{"processes":[{"pid":42}]}\`)) {
+	if !bytes.Contains(encoded, []byte(`"data":{"processes":[{"pid":42}]}`)) {
 		t.Fatalf("response data was not embedded as JSON: %s", encoded)
 	}
 }
