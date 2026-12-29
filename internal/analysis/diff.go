@@ -83,8 +83,8 @@ func Compare(before, after snapshot.Snapshot) Diff {
 		if previous.StartTime != "" && current.StartTime != "" &&
 			previous.StartTime != current.StartTime {
 			diff.Processes = append(diff.Processes, ProcessChange{
-				Type: "pid_reused",
-				PID:  pid,
+				Type:   "pid_reused",
+				PID:    pid,
 				Before: &previous,
 				After:  &current,
 				Message: "The process start time changed while the PID stayed the same; " +
