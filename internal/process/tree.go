@@ -9,88 +9,123 @@ import (
 type TreeNode struct {
 	Process  model.Process `json:"process"`
 	Children []*TreeNode   `json:"children"`
+	Detached bool          `json:"detached,omitempty"`
 }
 
+// BuildTree returns every unique process exactly once. Normal roots and
+// processes whose parent is no longer visible are listed first. Components
+// that can only be reached through malformed parent cycles are retained as
+// detached roots instead of silently disappearing.
 func BuildTree(processes []model.Process) []*TreeNode {
 	byPID := make(map[int32]model.Process, len(processes))
-	children := make(map[int32][]int32)
-	for _, p := range processes {
-		byPID[p.PID] = p
-		if p.PPID != 0 {
-			children[p.PPID] = append(children[p.PPID], p.PID)
+	for _, item := range processes {
+		// A PID should be unique in a live process listing. Keep the first
+		// record if malformed input contains duplicates.
+		if _, exists := byPID[item.PID]; !exists {
+			byPID[item.PID] = item
 		}
-	}
-	for pid := range children {
-		sort.Slice(children[pid], func(i, j int) bool { return children[pid][i] < children[pid][j] })
 	}
 
-	rootPIDs := make([]int32, 0)
-	for _, p := range processes {
-		if p.PPID == 0 || byPID[p.PPID].PID == 0 {
-			rootPIDs = append(rootPIDs, p.PID)
+	children := make(map[int32][]int32, len(byPID))
+	ids := make([]int32, 0, len(byPID))
+	for pid, item := range byPID {
+		ids = append(ids, pid)
+		if item.PPID != 0 {
+			children[item.PPID] = append(children[item.PPID], pid)
 		}
 	}
-	sort.Slice(rootPIDs, func(i, j int) bool { return rootPIDs[i] < rootPIDs[j] })
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	for parentPID := range children {
+		sort.Slice(children[parentPID], func(i, j int) bool {
+			return children[parentPID][i] < children[parentPID][j]
+		})
+	}
 
-	roots := make([]*TreeNode, 0, len(rootPIDs))
-	for _, pid := range rootPIDs {
-		if p, ok := byPID[pid]; ok {
-			roots = append(roots, buildNode(p, byPID, children, make(map[int32]bool)))
+	rootIDs := make([]int32, 0)
+	for pid, item := range byPID {
+		_, parentExists := byPID[item.PPID]
+		if item.PPID == 0 || !parentExists {
+			rootIDs = append(rootIDs, pid)
 		}
 	}
+	sort.Slice(rootIDs, func(i, j int) bool { return rootIDs[i] < rootIDs[j] })
+
+	visited := make(map[int32]bool, len(byPID))
+	roots := make([]*TreeNode, 0, len(rootIDs))
+	for _, pid := range rootIDs {
+		if visited[pid] {
+			continue
+		}
+		roots = append(roots, buildNode(byPID[pid], byPID, children, visited, false))
+	}
+
+	// Any remaining nodes belong to a component with a parent cycle. Keep
+	// that component visible and mark its root as detached.
+	for _, pid := range ids {
+		if visited[pid] {
+			continue
+		}
+		roots = append(roots, buildNode(byPID[pid], byPID, children, visited, true))
+	}
+
 	return roots
 }
 
+// BuildSubtree returns the selected process and all descendants visible in
+// the supplied process listing. A visited set prevents malformed cycles from
+// causing infinite recursion.
 func BuildSubtree(processes []model.Process, pid int32) []*TreeNode {
-	filtered := make([]model.Process, 0)
-	seen := make(map[int32]bool)
 	byPID := make(map[int32]model.Process, len(processes))
-	for _, p := range processes {
-		byPID[p.PID] = p
-	}
-	current, ok := byPID[pid]
-	if ok {
-		seen[pid] = true
-		filtered = append(filtered, current)
-		var addDescendants func(int32)
-		addDescendants = func(parentPID int32) {
-			for _, p := range processes {
-				if p.PPID == parentPID && !seen[p.PID] {
-					seen[p.PID] = true
-					filtered = append(filtered, p)
-					addDescendants(p.PID)
-				}
-			}
+	for _, item := range processes {
+		if _, exists := byPID[item.PID]; !exists {
+			byPID[item.PID] = item
 		}
-		addDescendants(pid)
 	}
-	if len(filtered) == 0 {
+
+	root, exists := byPID[pid]
+	if !exists {
 		return nil
 	}
-	return []*TreeNode{buildNode(current, byPID, childrenMap(filtered), make(map[int32]bool))}
+
+	children := make(map[int32][]int32, len(byPID))
+	for childPID, item := range byPID {
+		if item.PPID != 0 {
+			children[item.PPID] = append(children[item.PPID], childPID)
+		}
+	}
+	for parentPID := range children {
+		sort.Slice(children[parentPID], func(i, j int) bool {
+			return children[parentPID][i] < children[parentPID][j]
+		})
+	}
+
+	return []*TreeNode{buildNode(root, byPID, children, make(map[int32]bool), false)}
 }
 
-func childrenMap(processes []model.Process) map[int32][]int32 {
-	children := make(map[int32][]int32)
-	for _, p := range processes {
-		children[p.PPID] = append(children[p.PPID], p.PID)
+func buildNode(
+	item model.Process,
+	byPID map[int32]model.Process,
+	children map[int32][]int32,
+	visited map[int32]bool,
+	detached bool,
+) *TreeNode {
+	visited[item.PID] = true
+	node := &TreeNode{
+		Process:  item,
+		Children: make([]*TreeNode, 0),
+		Detached: detached,
 	}
-	return children
-}
 
-func buildNode(p model.Process, byPID map[int32]model.Process, children map[int32][]int32, seen map[int32]bool) *TreeNode {
-	if seen[p.PID] {
-		return &TreeNode{Process: p}
-	}
-	seen[p.PID] = true
-	node := &TreeNode{Process: p}
-	for _, childPID := range children[p.PID] {
-		if seen[childPID] {
+	for _, childPID := range children[item.PID] {
+		if visited[childPID] {
 			continue
 		}
-		if child, ok := byPID[childPID]; ok {
-			node.Children = append(node.Children, buildNode(child, byPID, children, seen))
+		child, exists := byPID[childPID]
+		if !exists {
+			continue
 		}
+		node.Children = append(node.Children, buildNode(child, byPID, children, visited, false))
 	}
+
 	return node
 }
