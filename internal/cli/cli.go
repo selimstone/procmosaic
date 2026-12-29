@@ -454,16 +454,12 @@ func snapshotCreate(args []string) int {
 	}
 
 	path := *outputPath
+	if path == "" {
+		path = "procmosaic-" + snapshotTimestamp() + ".json"
+	}
 	if err := snapshot.Create(path, processes, connections, warnings); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
-	}
-	if path == "" {
-		// snapshot.Create uses a timestamped default filename. Report the
-		// generated file by selecting the same timestamp format is unsafe;
-		// require an explicit path for an exact, scriptable output location.
-		fmt.Fprintln(os.Stderr, "Snapshot created with an automatically generated filename.")
-		return 0
 	}
 	absolute, err := filepath.Abs(path)
 	if err != nil {
