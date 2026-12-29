@@ -19,7 +19,7 @@ import (
 	"github.com/selimstone/procmosaic/internal/snapshot"
 )
 
-var version = "0.1.0-dev"
+var version = "0.1.1-dev"
 
 func Run(args []string) int {
 	if len(args) == 0 {
@@ -53,19 +53,34 @@ func Run(args []string) int {
 }
 
 func printHelp() {
-	fmt.Print(`Usage:
+	fmt.Print(`--------------------------------
+ ___ ___  ___  __  __  ___  ___   _   ___ ___
+| _ \ _ \/ _ \|  \/  |/ _ \/ __| /_\ |_ _/ __|
+|  _/   / (_) | |\/| | (_) \__ \/ _ \ | | (__
+|_| |_|_\\___/|_|  |_|\___/|___/_/ \_\___\___|
+
+--------------------------------
+   Process & Network Inspector
+
+USAGE
   procmosaic <command> [flags]
 
-Commands:
-  processes             List running processes
-  tree                  Display the process hierarchy
-  inspect               Inspect one process
-  connections           List local TCP/UDP connections
-  hash                  Calculate SHA-256 and file metadata
-  snapshot              Create or compare local snapshots
-  version               Print the CLI version
+COMMANDS
+  processes       List processes
+  tree            Show process hierarchy
+  inspect         Inspect a process
+  connections     List network connections
+  hash            Calculate file SHA-256
+  snapshot        Create or compare snapshots
+  version         Show version
 
-Use 'procmosaic <command> --help' for command help.
+EXAMPLES
+  procmosaic processes
+  procmosaic inspect --pid 1234
+  procmosaic snapshot --help
+
+Use "procmosaic <command> --help"
+for command-specific help.
 `)
 }
 
@@ -96,7 +111,26 @@ func processesCommand(args []string) int {
 	fs := flag.NewFlagSet("processes", flag.ContinueOnError)
 	format := fs.String("format", "text", "Output format: text or json")
 	usage := "Usage: procmosaic processes [--format text|json]"
-	if code := parseFlags(fs, args, usage); code >= 0 {
+	helpText := `Usage: procmosaic processes [--format text|json]
+
+DESCRIPTION
+  List processes visible to the current user. Each row includes the process ID,
+  parent process ID, owner, start time, status, name, and executable path.
+
+OPTIONS
+  --format text|json   Select human-readable text or machine-readable JSON.
+                       Default: text
+  -h, --help           Show this help.
+
+EXAMPLES
+  procmosaic processes
+  procmosaic processes --format json
+
+NOTES
+  Some process details may be unavailable because of operating-system
+  permissions. This command does not modify running processes.
+`
+	if code := parseFlags(fs, args, helpText); code >= 0 {
 		return code
 	}
 	if fs.NArg() != 0 {
@@ -145,7 +179,28 @@ func treeCommand(args []string) int {
 	format := fs.String("format", "text", "Output format: text or json")
 	pidValue := fs.Int("pid", 0, "Root process PID")
 	usage := "Usage: procmosaic tree [--pid PID] [--format text|json]"
-	if code := parseFlags(fs, args, usage); code >= 0 {
+	helpText := `Usage: procmosaic tree [--pid PID] [--format text|json]
+
+DESCRIPTION
+  Display parent-child relationships as a process tree. Without --pid, the
+  command shows all discovered process trees. With --pid, it shows only the
+  selected process and its descendants.
+
+OPTIONS
+  --pid PID            Show the subtree rooted at this process ID.
+                       Default: all discovered processes
+  --format text|json   Select text or JSON output. Default: text
+  -h, --help           Show this help.
+
+EXAMPLES
+  procmosaic tree
+  procmosaic tree --pid 1234
+  procmosaic tree --pid 1234 --format json
+
+NOTES
+  Processes whose parent is unavailable may appear as separate roots.
+`
+	if code := parseFlags(fs, args, helpText); code >= 0 {
 		return code
 	}
 	if fs.NArg() != 0 {
@@ -235,7 +290,26 @@ func inspectCommand(args []string) int {
 	pidValue := fs.Int("pid", 0, "Process PID")
 	format := fs.String("format", "text", "Output format: text or json")
 	usage := "Usage: procmosaic inspect --pid PID [--format text|json]"
-	if code := parseFlags(fs, args, usage); code >= 0 {
+	helpText := `Usage: procmosaic inspect --pid PID [--format text|json]
+
+DESCRIPTION
+  Inspect one process and report its identity, executable, owner, start time,
+  status, parent process, and child processes.
+
+OPTIONS
+  --pid PID            Process ID to inspect. Required.
+  --format text|json   Select text or JSON output. Default: text
+  -h, --help           Show this help.
+
+EXAMPLES
+  procmosaic inspect --pid 1234
+  procmosaic inspect --pid 1234 --format json
+
+NOTES
+  Process details and parent/child relationships depend on permissions and
+  information exposed by the operating system.
+`
+	if code := parseFlags(fs, args, helpText); code >= 0 {
 		return code
 	}
 	if fs.NArg() != 0 {
@@ -309,7 +383,28 @@ func connectionsCommand(args []string) int {
 	pidValue := fs.Int("pid", 0, "Filter by process PID")
 	format := fs.String("format", "text", "Output format: text or json")
 	usage := "Usage: procmosaic connections [--pid PID] [--format text|json]"
-	if code := parseFlags(fs, args, usage); code >= 0 {
+	helpText := `Usage: procmosaic connections [--pid PID] [--format text|json]
+
+DESCRIPTION
+  List local TCP and UDP sockets, including local and remote endpoints,
+  connection state, and the process associated with each socket when available.
+
+OPTIONS
+  --pid PID            Show connections associated with this process ID only.
+                       Omit this option to list all discovered connections.
+  --format text|json   Select text or JSON output. Default: text
+  -h, --help           Show this help.
+
+EXAMPLES
+  procmosaic connections
+  procmosaic connections --pid 1234
+  procmosaic connections --format json
+
+NOTES
+  Process ownership is best-effort. Some sockets may have PID 0 or no process
+  name because of operating-system permissions or socket state.
+`
+	if code := parseFlags(fs, args, helpText); code >= 0 {
 		return code
 	}
 	if fs.NArg() != 0 {
@@ -360,7 +455,27 @@ func hashCommand(args []string) int {
 	filePath := fs.String("file", "", "File path")
 	format := fs.String("format", "text", "Output format: text or json")
 	usage := "Usage: procmosaic hash --file PATH [--format text|json]"
-	if code := parseFlags(fs, args, usage); code >= 0 {
+	helpText := `Usage: procmosaic hash --file PATH [--format text|json]
+       procmosaic hash PATH [--format text|json]
+
+DESCRIPTION
+  Calculate the SHA-256 digest of a regular file and display its path, size,
+  modification time, and file mode.
+
+OPTIONS
+  --file PATH          File to inspect. A positional PATH may be used instead.
+  --format text|json   Select text or JSON output. Default: text
+  -h, --help           Show this help.
+
+EXAMPLES
+  procmosaic hash --file ./README.md
+  procmosaic hash ./README.md --format json
+
+NOTES
+  The command reads the file and checks that it did not change while hashing.
+  It does not modify the target file.
+`
+	if code := parseFlags(fs, args, helpText); code >= 0 {
 		return code
 	}
 	if err := validateFormat(*format); err != nil {
@@ -418,9 +533,21 @@ func snapshotCommand(args []string) int {
 }
 
 func printSnapshotHelp() {
-	fmt.Print(`Usage:
-  procmosaic snapshot create [--output PATH] [--format text|json]
-  procmosaic snapshot diff BEFORE.json AFTER.json [--format text|json]
+	fmt.Print(`Usage: procmosaic snapshot <subcommand> [flags]
+
+DESCRIPTION
+  Create a point-in-time system snapshot or compare two saved snapshots.
+
+COMMANDS
+  create       Capture processes and network connections into a JSON file.
+  diff         Compare two snapshots and report detected changes.
+
+EXAMPLES
+  procmosaic snapshot create --output before.json
+  procmosaic snapshot diff before.json after.json
+  procmosaic snapshot diff --help
+
+Use "procmosaic snapshot <subcommand> --help" for command-specific help.
 `)
 }
 
@@ -429,7 +556,28 @@ func snapshotCreate(args []string) int {
 	outputPath := fs.String("output", "", "Snapshot output path")
 	format := fs.String("format", "text", "Confirmation format: text or json")
 	usage := "Usage: procmosaic snapshot create [--output PATH] [--format text|json]"
-	if code := parseFlags(fs, args, usage); code >= 0 {
+	helpText := `Usage: procmosaic snapshot create [--output PATH] [--format text|json]
+
+DESCRIPTION
+  Capture a local snapshot of the processes and network connections visible
+  at the time the command runs. The snapshot is stored as a JSON file.
+
+OPTIONS
+  --output PATH        Destination file. If omitted, a timestamped filename
+                       is created in the current directory.
+  --format text|json   Select confirmation text or JSON output. Default: text
+  -h, --help           Show this help.
+
+EXAMPLES
+  procmosaic snapshot create
+  procmosaic snapshot create --output before.json
+  procmosaic snapshot create --output before.json --format json
+
+NOTES
+  Existing files are never overwritten. Create snapshots at different times
+  and compare them with 'procmosaic snapshot diff'.
+`
+	if code := parseFlags(fs, args, helpText); code >= 0 {
 		return code
 	}
 	if fs.NArg() != 0 {
@@ -482,7 +630,28 @@ func snapshotCreate(args []string) int {
 func snapshotDiff(args []string) int {
 	beforePath, afterPath, format, help, err := parseSnapshotDiffArgs(args)
 	if help {
-		fmt.Print("Usage: procmosaic snapshot diff BEFORE.json AFTER.json [--format text|json]\n")
+		fmt.Print(`Usage: procmosaic snapshot diff BEFORE.json AFTER.json [--format text|json]
+
+DESCRIPTION
+  Compare two snapshots and report process and network-connection changes,
+  including new or terminated processes and changed process identity details.
+
+ARGUMENTS
+  BEFORE.json          Earlier snapshot file.
+  AFTER.json           Later snapshot file.
+
+OPTIONS
+  --format text|json   Select text or JSON output. Default: text
+  -h, --help           Show this help.
+
+EXAMPLES
+  procmosaic snapshot diff before.json after.json
+  procmosaic snapshot diff before.json after.json --format json
+
+NOTES
+  Both files must be valid ProcMosaic snapshot files. Snapshot creation itself
+  launches a ProcMosaic process, which may appear as a new or terminated entry.
+`)
 		return 0
 	}
 	if err != nil {
