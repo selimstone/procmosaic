@@ -34,8 +34,43 @@ jobs:
         run: go test ./...
       - name: Run go vet
         run: go vet ./...
-      - name: Build
+      - name: Build packages
         run: go build ./...
+      - name: Run CLI smoke tests
+        shell: pwsh
+        run: |
+          $binary = Join-Path $env:RUNNER_TEMP "procmosaic.exe"
+          go build -o $binary ./cmd/procmosaic
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          & $binary --help | Out-Null
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $binary version | Out-Null
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $binary processes --format json | Out-Null
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $binary tree --format json | Out-Null
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $binary inspect --pid $PID --format json | Out-Null
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $binary connections --format json | Out-Null
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $sample = Join-Path $env:RUNNER_TEMP "procmosaic-sample.txt"
+          Set-Content -Path $sample -Value "ProcMosaic smoke test" -NoNewline
+          & $binary hash --file $sample --format json | Out-Null
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $snapshot = Join-Path $env:RUNNER_TEMP "procmosaic-smoke.json"
+          & $binary snapshot create --output $snapshot | Out-Null
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $binary snapshot diff $snapshot $snapshot --format json | Out-Null
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          & $binary snapshot create --output $snapshot 2>$null
+          if ($LASTEXITCODE -ne 1) { throw "Existing snapshot paths must not be overwritten." }
+          & $binary processes --format xml 2>$null
+          if ($LASTEXITCODE -ne 2) { throw "Invalid output formats must return exit code 2." }
 
   test-linux:
     runs-on: ubuntu-latest
@@ -58,5 +93,40 @@ jobs:
         run: go test ./...
       - name: Run go vet
         run: go vet ./...
-      - name: Build
+      - name: Build packages
         run: go build ./...
+      - name: Run CLI smoke tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          binary="$RUNNER_TEMP/procmosaic"
+          go build -o "$binary" ./cmd/procmosaic
+
+          "$binary" --help >/dev/null
+          "$binary" version >/dev/null
+          "$binary" processes --format json >/dev/null
+          "$binary" tree --format json >/dev/null
+          "$binary" inspect --pid "$$" --format json >/dev/null
+          "$binary" connections --format json >/dev/null
+
+          sample="$RUNNER_TEMP/procmosaic-sample.txt"
+          printf 'ProcMosaic smoke test' > "$sample"
+          "$binary" hash --file "$sample" --format json >/dev/null
+
+          snapshot="$RUNNER_TEMP/procmosaic-smoke.json"
+          "$binary" snapshot create --output "$snapshot" >/dev/null
+          "$binary" snapshot diff "$snapshot" "$snapshot" --format json >/dev/null
+
+          if "$binary" snapshot create --output "$snapshot" >/dev/null 2>&1; then
+            echo "Existing snapshot paths must not be overwritten." >&2
+            exit 1
+          fi
+
+          set +e
+          "$binary" processes --format xml >/dev/null 2>&1
+          exit_code=$?
+          set -e
+          if [ "$exit_code" -ne 2 ]; then
+            echo "Invalid output formats must return exit code 2." >&2
+            exit 1
+          fi
