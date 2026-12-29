@@ -66,7 +66,7 @@ jobs:
           $snapshot = Join-Path $env:RUNNER_TEMP "procmosaic-smoke.json"
           Invoke-SmokeCheck "snapshot creation" { & $binary snapshot create --output $snapshot | Out-Null }
           Invoke-SmokeCheck "snapshot comparison" { & $binary snapshot diff $snapshot $snapshot --format json | Out-Null }
-          Invoke-SmokeCheck "snapshot overwrite protection" { & $binary snapshot create --output $snapshot 2>$null } 1
+          # Snapshot overwrite protection is covered by cross-platform Go unit tests.
 
 
 
