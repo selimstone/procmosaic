@@ -15,6 +15,24 @@ CLI normal kullanıcı olarak çalışır ve sistem genelindeki verileri ayrı b
 
 Collector yalnızca yerel iletişim kullanır. Süreçleri değiştirmez, askıya almaz veya sonlandırmaz.
 
+## Architecture and data flow
+
+```mermaid
+flowchart LR
+    User[User] --> CLI[ProcMosaic CLI<br/>normal user privileges]
+    CLI -->|Local IPC request| IPC{Platform-protected IPC}
+    IPC -->|Windows: ACL-protected named pipe| Collector[Collector service]
+    IPC -->|Linux: permission-protected Unix socket| Collector
+    Collector -->|Read-only process and TCP/UDP collection| OS[Operating system APIs]
+    OS --> Collector
+    Collector -->|Structured local response| CLI
+    CLI -->|Display, filter, inspect| User
+    CLI -->|Optional| Hash[SHA-256 file hashing]
+    CLI -->|Optional| Snapshot[Create or diff local snapshots]
+```
+
+The CLI runs without elevation and requests system-wide process and network data from the separately installed local Collector. The Collector uses platform-specific read-only interfaces and returns results over a locally protected IPC channel. Hashing and snapshot operations are initiated by the CLI; no remote service is involved.
+
 ## Gereksinimler
 
 - Kaynaktan derlemek için Go 1.26 veya üzeri
@@ -112,6 +130,24 @@ The CLI runs as a normal user and reads system-wide data from a separate Collect
 | Linux | systemd system service and permission-protected Unix socket | `/proc` processes, TCP/UDP via `NETLINK_SOCK_DIAG` when available, and process/socket association |
 
 Collector communication is local-only. It does not modify, suspend, or terminate processes.
+
+### Architecture and data flow
+
+```mermaid
+flowchart LR
+    User[User] --> CLI[ProcMosaic CLI<br/>normal user privileges]
+    CLI -->|Local IPC request| IPC{Platform-protected IPC}
+    IPC -->|Windows: ACL-protected named pipe| Collector[Collector service]
+    IPC -->|Linux: permission-protected Unix socket| Collector
+    Collector -->|Read-only process and TCP/UDP collection| OS[Operating system APIs]
+    OS --> Collector
+    Collector -->|Structured local response| CLI
+    CLI -->|Display, filter, inspect| User
+    CLI -->|Optional| Hash[SHA-256 file hashing]
+    CLI -->|Optional| Snapshot[Create or diff local snapshots]
+```
+
+The CLI runs without elevation and requests system-wide process and network data from the separately installed local Collector. The Collector uses platform-specific read-only interfaces and returns results over a locally protected IPC channel. Hashing and snapshot operations are initiated by the CLI; no remote service is involved.
 
 ### Requirements
 
